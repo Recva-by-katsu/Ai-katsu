@@ -1,0 +1,225 @@
+# Security
+
+KATSU AI Autopilot is designed for a single-tenant-owned, multi-user deployment.
+This document describes the threat model, the controls that are implemented, how
+to verify them, and the known limitations.
+
+---
+
+## 1. Attack surface
+
+| Exposed to the internet | Not exposed |
+| --- | --- |
+| `443` — Caddy → API + dashboard | PostgreSQL (5432) |
+| `80` — ACME + redirect | Redis (6379) |
+| `22` — SSH (restrict to your IP) | Ollama (11434) |
+| | research worker (no listener) |
+| | backend/dashboard (internal `expose` only) |
+
+Only Caddy publishes ports. All other services use Docker's internal network and
+`expose`, so `docker compose ps` shows no host port for the database, cache,
+model runtime, backend or worker.
+
+---
+
+## 2. Authentication & sessions
+
+* **Passwords**: bcrypt via passlib; never stored or logged in plaintext.
+* **Dashboard sessions**: JWT (`HS256`, 24 h) signed with `SECRET_KEY`. Rotating
+  `SECRET_KEY` invalidates all sessions.
+* **API keys**: `sk-katsu-<32 bytes base64url>`; only a SHA-256 hash and a short
+  prefix are persisted. The raw key is shown exactly once (creation/rotation).
+  Keys support expiry, revocation, rotation, per-key quotas and provider
+  allow-lists.
+* **Roles**: `super_admin` > `admin` > `user`. Admin endpoints use
+  `require_admin`, destructive user management uses `require_super_admin` where
+  appropriate.
+* **Failed logins** return a generic `401` (no account enumeration).
+* **Audit log**: logins, user/role changes, key creation/rotation/revocation,
+  uploads, provider changes, research runs, settings changes and integration
+  linking are recorded with actor, action, detail and IP.
+
+Recommended hardening:
+
+* Restrict SSH to your IP / use keys only.
+* Set `RATE_LIMIT_PER_MINUTE` low enough for your traffic (default 120).
+* Rotate the initial API key after onboarding (Dashboard → API Keys → Rotate).
+
+---
+
+## 3. Secrets management
+
+| Secret | Storage |
+| --- | --- |
+| `.env` (DB password, `SECRET_KEY`, admin bootstrap, integration tokens) | mode `600`, root-only, git-ignored |
+| Provider API keys | encrypted (HMAC-derived stream cipher) in the database |
+| API keys | SHA-256 hash only |
+| Initial API key | `.initial-api-key`, mode `600`, printed once |
+| Cloudflare token (optional) | only stored if you explicitly opt in during install |
+
+Rules the project follows:
+
+* `.env`, `.initial-api-key`, backups and data volumes are in `.gitignore`.
+* CI fails if a tracked `.env`, `*.pem`, `*.key` or a private-key/`sk-…` pattern
+  appears in source.
+* Installer logs (`/var/log/katsu-install.log`, mode 600) never contain secret
+  values — only “configured (value redacted)” markers.
+* Dashboard settings API masks secret values as `********`; submitting the mask
+  keeps the stored value instead of overwriting it with a literal.
+
+Rotating secrets:
+
+```bash
+# rotate JWT signing key (invalidates dashboard sessions)
+NEW=$(openssl rand -hex 32)
+sed -i "s/^SECRET_KEY=.*/SECRET_KEY=${NEW}/" .env
+docker compose up -d backend research-worker
+
+# rotate an API key
+curl -X POST https://$API_DOMAIN/v1/api-keys/<id>/rotate \
+  -H "Authorization: Bearer $JWT"
+```
+
+---
+
+## 4. Transport & headers
+
+* Caddy obtains and renews Let's Encrypt certificates automatically (HTTP-01).
+* HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options`, `Referrer-Policy`
+  and server-header suppression are set per site block.
+* HTTP → HTTPS redirect is automatic.
+* SSE responses are explicitly unbuffered (`flush_interval -1`, nginx
+  `proxy_buffering off`) so streaming is not delayed or truncated.
+
+---
+
+## 5. Input validation & uploads
+
+* All request bodies are validated with Pydantic models (types, enums, lengths).
+* SQLAlchemy parameterises every query — no string concatenation of SQL.
+* Uploads: extension allow-list (`.pdf .txt .docx .md .markdown .html .htm`),
+  size cap (25 MB), empty-file rejection, extraction failure → `422`.
+* File names are stored as titles only; nothing is executed or shelled.
+* JSONL dataset import validates structure before persisting.
+
+---
+
+## 6. Tenant isolation
+
+* Every memory entry, document, chunk, usage record and API key is owned by a
+  user id (`owner_id`/`user_id`).
+* Retrieval filters: `owner_id == caller` **or** (`is_global` **and**
+  `is_approved`). Admins may see all, by design.
+* Chat, memory, knowledge, usage and key endpoints enforce ownership before
+  read/write; cross-tenant IDs return `404`.
+* WhatsApp/Telegram links map a chat id to exactly one KATSU user.
+
+---
+
+## 7. SSRF & web-research safety
+
+The research fetcher (`backend/app/services/research.py`) enforces:
+
+1. **Scheme allow-list**: `http`/`https` only.
+2. **Host blocklist**: `localhost`, `127.*`, `169.254.*` (cloud metadata),
+   `.internal`, `.local`, and any configured blocklist entries.
+3. **DNS resolution check**: resolves the host and rejects private, loopback,
+   link-local, reserved and multicast addresses (IPv4 and IPv6).
+4. **Redirect limit** (3) with re-validation of each hop's host.
+5. **Timeout** 20 s and **size cap** 2 MB to stop resource exhaustion.
+6. **Content is untrusted**: scripts/styles/comments are stripped, text is
+   normalised, instruction-like patterns (“ignore previous instructions”,
+   “you are now…”, tool/role injection markers) are redacted before indexing.
+7. **Approval gate**: with `RESEARCH_REQUIRE_APPROVAL=true` (default), fetched
+   knowledge is stored but not searchable until an admin approves it.
+8. **No weight modification**: web learning only writes RAG rows. Fine-tuning is
+   a separate, admin-initiated workflow.
+
+No CAPTCHA solving, no login/authentication bypass, no headless browser with
+host access. HTTP-based extraction is the default; a browser container is not
+shipped because it is not needed for public documentation/RSS and would consume
+the limited RAM budget.
+
+Research answers must distinguish sourced facts from generated interpretation:
+the chat pipeline injects retrieved text as *context with citations*, and the
+system prompt instructs the model to cite `[n]` sources and say when unsure.
+
+---
+
+## 8. Resource & denial-of-service controls
+
+* slowapi rate limit per client IP (`120/min` default).
+* Per-key daily/monthly quotas; exceeding them returns `429` **before**
+  inference — never silently spending beyond limits.
+* Ollama concurrency semaphore (`OLLAMA_MAX_CONCURRENT=2`), one resident model,
+  context length cap (`4096`).
+* Container limits: backend 2 CPU / 2 GB, Ollama 2 CPU / 3 GB, worker 0.5 CPU /
+  512 MB, dashboard 0.5 CPU / 256 MB, DB 1 CPU / 1 GB.
+* Research runs cap pages per cycle and sleep between fetches so interactive
+  requests keep priority. One worker only.
+* Upload cap, fetch size cap, redirect cap, request timeouts on every external
+  call (providers, Telegram, WhatsApp, Cloudflare).
+* Log rotation: Docker `json-file` with `max-size=10m`, `max-file=3`.
+
+---
+
+## 9. Container hardening
+
+* Backend runs as a non-root user (`uid 10001`).
+* No service runs with `privileged: true`; no Docker socket is mounted into the
+  app containers.
+* Internal services publish no host ports.
+* Images are pinned tags (`pgvector/pgvector:pg16`, `redis:7-alpine`,
+  `caddy:2-alpine`, `python:3.12-slim`, `node:22-alpine`,
+  `ollama/ollama:latest`). Pin `ollama` to a digest for reproducible production.
+* CI builds both images and runs a dependency audit + secret scan on every PR.
+
+Remaining recommendations for production:
+
+* Add `read_only: true` + `tmpfs` where the image allows it.
+* Use a private registry and image digests.
+* Enable UpCloud firewall in addition to ufw (defence in depth).
+
+---
+
+## 10. Spending safety
+
+* `cost_per_1k_input/output` per provider feed `estimated_cost` on every usage
+  record; the dashboard shows totals and daily series.
+* Quotas are enforced per key before dispatch.
+* Routing respects provider priority, enable/disable flags and per-key
+  `allowed_providers` — a user cannot route to a provider they are not allowed
+  to use.
+* `ROUTER_DEFAULT=local` gives a zero-cost, zero-egress mode.
+* No component auto-purchases, auto-upgrades or contacts billing APIs.
+
+---
+
+## 11. What was verified vs. reviewed
+
+Verified by automated tests / build:
+
+* Unauthenticated requests are rejected (`401`).
+* Login success/failure, disabled-account rejection.
+* API key creation, listing, rotation, revocation.
+* Quota accounting paths and reset logic (unit-level).
+* SSRF rejection of `169.254.169.254` source URLs (`400`).
+* Invalid upload types rejected (`400`); unreadable content (`422`).
+* Tenant isolation in memory and knowledge list/search paths.
+* Secret masking in settings API; masked writes do not overwrite secrets.
+* WhatsApp verification token rejection (`403`) and opt-in webhook handling.
+* No secrets tracked in git (CI check).
+
+Reviewed but **not** executed in the build environment (see
+`docs/TESTING.md`): live TLS issuance, firewall behaviour on UpCloud, real
+Telegram/WhatsApp delivery, penetration testing, load testing, and backup
+restore on a real VPS.
+
+---
+
+## 12. Reporting a vulnerability
+
+Do not open a public issue with exploit details. Contact the repository owner
+privately with reproduction steps, affected version/commit, and impact. Expect
+an acknowledgement before any public disclosure. Please test only against your
+own deployment.

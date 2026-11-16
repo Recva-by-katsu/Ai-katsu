@@ -1,0 +1,182 @@
+# Testing
+
+This document records **what was actually executed** for this release, what was
+not, and how to verify the rest on a real VPS. Nothing below is claimed as
+passing unless it was run.
+
+Build environment: Ubuntu container, Python 3.11, Node 22, **no Docker daemon,
+no GPU, no UpCloud VPS, no Telegram/WhatsApp/provider credentials.**
+
+---
+
+## 1. Executed and passing
+
+### 1.1 Backend test suite
+
+```bash
+cd backend
+python3 -m pytest tests/ -q
+# 24 passed, 1 warning in 1.81s
+```
+
+Coverage (SQLite-backed TestClient, isolated DB per run):
+
+| Area | Tests |
+| --- | --- |
+| Health & root | `/health`, `/`, `/healthz` |
+| Auth | login success, login failure, unauthorized `401`, admin seeding |
+| Models | OpenAI-compatible `/v1/models` incl. `auto` |
+| Chat | request validation (empty/invalid messages), provider-failure path |
+| Embeddings | 384-dim vectors, list input |
+| Memory | create, list, semantic search, delete, expiry handling |
+| Knowledge | upload → chunk → search, unsupported type `400`, empty/oversized rejection, tenant access |
+| RAG ranking | three documents, three queries — correct document ranked first |
+| API keys | create (raw key returned once), list, revoke, rotate |
+| Providers | admin CRUD, SSRF-blocked source `400`, encrypted key storage |
+| Research | default curated sources seeded, run listing |
+| Settings | secret masking, masked write does not overwrite |
+| Migrations | `alembic upgrade head` on an empty database creates all 15 tables |
+| Messaging | Telegram webhook `200`, WhatsApp verify `403`, opt-in creates pending link, link listing |
+| Backup | JSON export schema/headers |
+
+### 1.2 Lint
+
+```bash
+ruff check backend/app --select E9,F63,F7,F82,F401   # All checks passed!
+python -m compileall -q backend/app                  # OK
+```
+
+### 1.3 Dashboard production build
+
+```bash
+cd dashboard
+npm ci --no-audit --no-fund
+npm run build
+# vite v6.4.6 — 47 modules transformed
+# dist/index.html 0.41 kB · index.css 2.53 kB · index.js 200.78 kB (gzip 61.59 kB)
+```
+
+### 1.4 Shell scripts
+
+```bash
+for f in install.sh update.sh backup.sh restore.sh status.sh uninstall.sh installer/*.sh; do bash -n "$f"; done
+# all OK; executable bits verified
+```
+
+### 1.5 Live API smoke (real uvicorn, SQLite)
+
+Started `uvicorn app.main:app` with seeded admin and exercised the API over HTTP:
+
+| Check | Result |
+| --- | --- |
+| `GET /health` | `200` `{"status":"ok","database":"ok","ollama":"unavailable",...}` |
+| `POST /v1/auth/login` | `200`, JWT issued (193 chars) |
+| `GET /v1/models` | `200`, lists local default + `auto` |
+| `POST /v1/memory` → `GET /v1/memory?q=` | entry created and retrieved |
+| `POST /v1/embeddings` | `200`, 384 dims, unit norm |
+| `POST /v1/knowledge/upload` ×3 | `200`, 1 chunk each |
+| `GET /v1/knowledge/search` ×3 | correct document ranked first (scores 0.279 / 0.239 / 0.338 vs ≈0.05–0.08 for the others) |
+| `POST /v1/chat/completions` | `502` with explicit message `No inference backend available…` — expected without Ollama, confirms graceful degradation rather than a hang |
+| `GET /healthz`, `/docs`, `/openapi.json` | `200` |
+
+This proves the API surface, auth, persistence, embedding and retrieval paths work
+end-to-end without Docker. It does **not** prove inference.
+
+### 1.6 Security checks executed
+
+* Unauthenticated `/v1/models` → `401`.
+* Research source `http://169.254.169.254/latest/meta-data/` → `400`.
+* Secret settings returned masked; masked PUT leaves the stored secret intact.
+* WhatsApp webhook without a matching verify token → `403`.
+* `git ls-files` / `git grep` secret scan (also enforced in CI) — no tracked
+  `.env`, keys or tokens.
+
+---
+
+## 2. NOT executed (and why)
+
+| Item | Why not run | How to verify on your VPS |
+| --- | --- | --- |
+| `docker compose build` / `up` | No Docker daemon in the build sandbox | `docker compose build && docker compose up -d` then `./status.sh` |
+| Real local inference (Ollama) | No Ollama runtime / model weights available | `./scripts/katsu pull qwen2.5:1.5b` then `bash tests/smoke.sh` |
+| External provider call | No provider API keys | Dashboard → Providers → add + **Test**, then chat with `model` set explicitly |
+| Provider fallback under failure | Needs two live providers | Add provider A (wrong key) + B (valid), priority 1/2, expect B to answer |
+| Telegram live delivery | No bot token | `python3 integrations/telegram/set_webhook.py`; dashboard *Send test message* |
+| WhatsApp Cloud API delivery | No Meta business account | Dashboard test send; webhook verify from Meta console |
+| Let's Encrypt issuance | No public domain/VPS | `docker compose logs caddy` after DNS points to the VPS |
+| Caddy HTTPS routing / HSTS | Same | `curl -I https://<API_DOMAIN>/health` |
+| Firewall 22/80/443 only | No UpCloud instance | `sudo ufw status` + UpCloud firewall UI + external port scan |
+| Full backup → restore round-trip | Requires Docker volumes | `sudo bash backup.sh`, destroy a test row, `sudo bash restore.sh`, verify row back |
+| VPS reboot recovery | No VPS | `sudo reboot`, reconnect, `./status.sh` |
+| CPU/RAM under load | No VPS/model | `docker stats`, `htop` during chat + research run |
+| Installer on fresh Ubuntu 22.04 | No VM in sandbox | Run `sudo bash install.sh` on a scratch VPS — this is the main acceptance test |
+| Idempotent re-install | Same | Run `sudo bash install.sh` twice; confirm DB rows, `.env`, admin and API key survive |
+| Cloudflare DNS automation | No Cloudflare token | Installer with `cloudflare` DNS provider, or test with a scoped token |
+| Auto-merge / PR merge | Prohibited by project rules | Owner reviews and merges manually |
+
+Any statement in the repository that an item "works" refers to implementation
+and code review, not to a live third-party verification, unless listed in
+section 1.
+
+---
+
+## 3. Acceptance test script (run on the VPS)
+
+```bash
+# 1. Install (fresh VPS)
+sudo bash install.sh
+
+# 2. Idempotency
+sudo bash install.sh --yes        # data must survive
+
+# 3. Health + scripts
+./status.sh
+sudo bash backup.sh
+
+# 4. End-to-end API
+export KATSU_API_BASE=https://ai-api.example.com/v1
+export KATSU_API_KEY=$(sudo cat .initial-api-key)
+bash tests/smoke.sh
+
+# 5. Reboot recovery
+sudo reboot && ./status.sh
+
+# 6. Restore drill
+sudo bash restore.sh --yes
+```
+
+`tests/smoke.sh` checks health, auth enforcement, models, non-streaming and
+streaming chat, embeddings, memory persistence, knowledge search and usage
+accounting in one run.
+
+---
+
+## 4. Known gaps / limitations (honest list)
+
+1. **Embedding quality** — the default encoder is a hashing vectoriser, not a
+   neural model. It retrieves reliably for lexical/documentation queries (proven
+   in tests) but will not match deep paraphrases. Swap
+   `services/embeddings.py` for a transformer encoder if needed; re-index
+   documents afterwards.
+2. **Browser-based research** — only HTTP extraction is shipped (RSS/HTML/JSON).
+   No headless Chromium container: it does not fit the RAM budget and public
+   docs/RSS do not require JS rendering.
+3. **Streaming usage accounting** — token counts for streamed external responses
+   depend on the provider returning usage in the stream; when absent, usage is
+   not estimated.
+4. **MFA** — not implemented. The installer/dashboards rely on strong passwords
+   + JWT; adding TOTP is a documented follow-up. The install wizard only records
+   the intent.
+5. **Alembic baseline** — an autogenerated initial revision
+   (`backend/alembic/versions/b3b8bb4ef779_initial_katsu_schema.py`) was created
+   and `alembic upgrade head` was executed against a fresh SQLite database
+   (15 application tables + `alembic_version`). The backend additionally calls
+   `create_all` on boot for additive safety. Remember to generate a new revision
+   for every future schema change.
+6. **WhatsApp 24-hour window** — business-initiated messages outside the customer
+   service window need approved templates; KATSU only replies to inbound
+   messages.
+7. **Docker image pinning** — `ollama/ollama:latest` should be pinned to a digest
+   for reproducible production builds.
+8. **Single-node only** — no horizontal scaling; the design target is one
+   4 vCPU / 8 GB VPS.

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# KATSU AI Autopilot — operator CLI wrapper.
+# Usage: ./scripts/katsu <command> [args]
+set -Eeuo pipefail
+
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$PROJECT_DIR"
+
+usage() {
+  cat <<'H'
+KATSU CLI
+
+  status                 Service + health overview (status.sh)
+  logs [service]         Follow logs (default: backend)
+  shell                  Shell inside the backend container
+  psql                   psql session on the KATSU database
+  redis                  redis-cli session
+  pull <model>           Download an Ollama model
+  models                 List installed local models
+  health                 Curl /healthz inside the backend
+  backup                 Create a backup now (requires sudo)
+  restart [service]      Restart all services or one
+  token                  Print the initial API key file path
+H
+}
+
+CMD="${1:-status}"; shift || true
+
+case "$CMD" in
+  status)  exec bash "${PROJECT_DIR}/status.sh" "$@" ;;
+  logs)    exec docker compose logs -f --tail=200 "${1:-backend}" ;;
+  shell)   exec docker compose exec backend sh ;;
+  psql)    exec docker compose exec db psql -U katsu -d katsu ;;
+  redis)   exec docker compose exec redis redis-cli ;;
+  pull)    [[ -n "${1:-}" ]] || { echo "Usage: katsu pull <model>" >&2; exit 2; }
+           exec docker compose exec ollama ollama pull "$1" ;;
+  models)  exec docker compose exec ollama ollama list ;;
+  health)  exec docker compose exec backend curl -sS http://localhost:8000/health ;;
+  backup)  exec sudo bash "${PROJECT_DIR}/backup.sh" ;;
+  restart) exec docker compose restart "${1:-}" ;;
+  token)   echo "Initial API key: ${PROJECT_DIR}/.initial-api-key (mode 600)"; ls -l "${PROJECT_DIR}/.initial-api-key" 2>/dev/null || true ;;
+  -h|--help|help) usage ;;
+  *) echo "Unknown command: ${CMD}" >&2; usage; exit 2 ;;
+esac

@@ -1,0 +1,85 @@
+"""KATSU AI Autopilot — application configuration."""
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "KATSU AI Autopilot"
+    app_env: Literal["dev", "prod", "test"] = "dev"
+    debug: bool = False
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+    api_prefix: str = "/v1"
+
+    database_url: str = "sqlite:///./katsu.db"
+    redis_url: str = "redis://localhost:6379/0"
+    secret_key: str = Field(default="change-me-in-production-32-chars-min", min_length=16)
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60 * 24
+
+    ollama_base_url: str = "http://ollama:11434"
+    ollama_default_model: str = "qwen2.5:1.5b"
+    ollama_timeout: float = 120.0
+    ollama_max_concurrent: int = 2
+    ollama_context_length: int = 4096
+
+    external_default_base_url: str = "https://api.openai.com/v1"
+    external_timeout: float = 60.0
+    external_max_retries: int = 2
+
+    router_default: str = "hybrid"  # local | external | hybrid
+    router_fallback: bool = True
+    router_complex_keywords: list[str] = Field(
+        default=["reason", "analyze", "code", "debug", "refactor", "math", "proof", "plan"]
+    )
+
+    embedding_dim: int = 384
+    embedding_model: str = "hash-embedding-v1"
+    rag_chunk_size: int = 1000
+    rag_chunk_overlap: int = 200
+    rag_top_k: int = 5
+
+    memory_retention_days: int = 90
+    memory_max_entries_per_user: int = 1000
+
+    research_enabled: bool = False
+    research_interval_hours: int = 6
+    research_max_workers: int = 1
+    research_max_pages_per_run: int = 20
+    research_allowlist: list[str] = Field(default_factory=list)
+    research_blocklist: list[str] = Field(default_factory=lambda: ["localhost", "127.0.0.1", "169.254."])
+    research_require_approval: bool = True
+    research_user_agent: str = "KATSU-AI-Research/1.0 (+https://katsu-ai.local)"
+
+    rate_limit_per_minute: int = 120
+    max_upload_mb: int = 25
+
+    telegram_bot_token: str = ""
+    telegram_webhook_secret: str = ""
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_verify_token: str = ""
+
+    backup_dir: str = "./backups"
+    backup_retention_days: int = 7
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_db(cls, v: str) -> str:
+        if v.startswith("postgres://"):
+            return v.replace("postgres://", "postgresql+psycopg://", 1)
+        if v.startswith("postgresql://"):
+            return v.replace("postgresql://", "postgresql+psycopg://", 1)
+        return v
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
