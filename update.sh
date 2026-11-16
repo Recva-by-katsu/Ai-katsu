@@ -128,5 +128,7 @@ log "Cleaning old images"
 docker image prune -f >/dev/null 2>&1 || true
 
 ok "Update complete: ${NEW_COMMIT}"
-[[ -n "$(docker compose ps --status exited --format '{{.Service}}' 2>/dev/null)" ]] && warn "Some services are exited — check: docker compose ps"
+if [[ -n "$(docker compose ps --status exited --format '{{.Service}}' 2>/dev/null)" ]]; then
+  warn "Some services are exited — check: docker compose ps"
+fi
 exit 0

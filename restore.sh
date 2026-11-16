@@ -60,7 +60,7 @@ tar tzf "$ARCHIVE" >/dev/null 2>&1 || die "Archive is corrupt or unreadable."
 tar xzf "$ARCHIVE" -C "$TMP_DIR"
 [[ -f "${TMP_DIR}/MANIFEST" ]] || warn "MANIFEST missing — archive may be incomplete."
 if [[ -f "${TMP_DIR}/MANIFEST" ]]; then
-  grep -E 'created_utc|git_commit|git_branch|ollama_models' "${TMP_DIR}/MANIFEST" | sed 's/^/  /'
+  grep -E 'created_utc|git_commit|git_branch|ollama_models' "${TMP_DIR}/MANIFEST" | sed 's/^/  /' || true
 fi
 
 # OLLAMA models are not part of the backup (large binaries); re-pull them.
@@ -90,11 +90,15 @@ fi
 # --- Optional configuration restore ---------------------------------------
 if (( WITH_CONFIG )) && [[ -f "${TMP_DIR}/config/.env" ]]; then
   STAMP="$(date -u '+%Y%m%dT%H%M%SZ')"
-  [[ -f .env ]] && cp -p .env ".env.pre-restore-${STAMP}"
+  [[ -f .env ]] && cp -p .env ".env.pre-restore-${STAMP}" || true
   cp -p "${TMP_DIR}/config/.env" .env
   chmod 600 .env
-  [[ -f "${TMP_DIR}/config/docker-compose.yml" ]] && cp -p "${TMP_DIR}/config/docker-compose.yml" docker-compose.yml
-  [[ -f "${TMP_DIR}/config/Caddyfile" ]] && cp -p "${TMP_DIR}/config/Caddyfile" deployment/Caddyfile
+  if [[ -f "${TMP_DIR}/config/docker-compose.yml" ]]; then
+    cp -p "${TMP_DIR}/config/docker-compose.yml" docker-compose.yml
+  fi
+  if [[ -f "${TMP_DIR}/config/Caddyfile" ]]; then
+    cp -p "${TMP_DIR}/config/Caddyfile" deployment/Caddyfile
+  fi
   ok "Configuration restored (previous .env kept as .env.pre-restore-${STAMP})"
 fi
 
@@ -119,7 +123,7 @@ fi
 
 # --- Application data volume ---------------------------------------------
 if [[ -f "${TMP_DIR}/appdata.tar.gz" ]]; then
-  VOLUME="$(docker volume ls --format '{{.Name}}' | grep -E '(^|_)katsu_data$' | head -n1)"
+  VOLUME="$(docker volume ls --format '{{.Name}}' 2>/dev/null | grep -E '(^|_)katsu_data$' | head -n1 || true)"
   if [[ -z "$VOLUME" ]]; then
     VOLUME="$(basename "$PROJECT_DIR" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')_katsu_data"
     docker volume create "$VOLUME" >/dev/null

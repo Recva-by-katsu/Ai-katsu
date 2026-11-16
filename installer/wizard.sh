@@ -24,13 +24,13 @@ wizard_domain() {
 
   while true; do
     API_DOMAIN="$(ask "API domain (e.g. ai-api.example.com)" "${API_DOMAIN:-ai-api.example.com}")"
-    valid_domain "$API_DOMAIN" && break
+    if valid_domain "$API_DOMAIN"; then break; fi
     warn "Invalid domain format. Example: ai-api.example.com"
   done
 
   while true; do
     ADMIN_DOMAIN="$(ask "Admin dashboard domain (e.g. ai-admin.example.com)" "${ADMIN_DOMAIN:-ai-admin.example.com}")"
-    valid_domain "$ADMIN_DOMAIN" && break
+    if valid_domain "$ADMIN_DOMAIN"; then break; fi
     warn "Invalid domain format. Example: ai-admin.example.com"
   done
 
@@ -40,7 +40,7 @@ wizard_domain() {
 
   while true; do
     CONTACT_EMAIL="$(ask "Contact email for Let's Encrypt SSL" "${CONTACT_EMAIL:-admin@${API_DOMAIN#*.}}")"
-    valid_email "$CONTACT_EMAIL" && break
+    if valid_email "$CONTACT_EMAIL"; then break; fi
     warn "Invalid email address."
   done
 
@@ -75,7 +75,7 @@ wizard_admin() {
 
   while true; do
     KATSU_ADMIN_EMAIL="$(ask "Admin email" "${KATSU_ADMIN_EMAIL:-admin@${API_DOMAIN#*.}}")"
-    valid_email "$KATSU_ADMIN_EMAIL" && break
+    if valid_email "$KATSU_ADMIN_EMAIL"; then break; fi
     warn "Invalid email. Use a real domain (reserved TLDs such as .local are rejected)."
   done
 
@@ -96,7 +96,7 @@ wizard_admin() {
       continue
     fi
     confirm="$(ask_secret "Repeat admin password")"
-    [[ "$pw" == "$confirm" ]] && break
+    if [[ "$pw" == "$confirm" ]]; then break; fi
     warn "Passwords do not match."
   done
   KATSU_ADMIN_PASSWORD="$pw"

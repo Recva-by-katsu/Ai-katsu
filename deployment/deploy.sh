@@ -85,10 +85,12 @@ for key in SECRET_KEY POSTGRES_PASSWORD API_DOMAIN ADMIN_DOMAIN KATSU_ADMIN_EMAI
   [[ -n "$value" ]] || missing+=("$key")
 done
 (( ${#missing[@]} )) || ok "Required keys present"
-(( ${#missing[@]} )) && die "Missing required .env keys: ${missing[*]}"
+if (( ${#missing[@]} )); then
+  die "Missing required .env keys: ${missing[*]}"
+fi
 
-grep -q '^SECRET_KEY=change-me' .env && die "SECRET_KEY still set to a placeholder value"
-grep -q '^POSTGRES_PASSWORD=change-me' .env && die "POSTGRES_PASSWORD still set to a placeholder value"
+if grep -q '^SECRET_KEY=change-me' .env; then die "SECRET_KEY still set to a placeholder value"; fi
+if grep -q '^POSTGRES_PASSWORD=change-me' .env; then die "POSTGRES_PASSWORD still set to a placeholder value"; fi
 ok "No placeholder secrets detected"
 
 docker compose config >/dev/null 2>&1 || die "docker-compose.yml is invalid for this .env"

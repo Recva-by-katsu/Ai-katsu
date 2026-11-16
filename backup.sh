@@ -14,7 +14,7 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$PROJECT_DIR"
 
 QUIET=0
-[[ "${1:-}" == "--quiet" ]] && QUIET=1
+if [[ "${1:-}" == "--quiet" ]]; then QUIET=1; fi
 
 log()  { (( QUIET )) || printf '• %s\n' "$*"; }
 ok()   { (( QUIET )) || printf '✔ %s\n' "$*"; }
@@ -57,13 +57,15 @@ else
 fi
 
 # --- 2. Application data volume (uploads, datasets, artifacts) -------------
-VOLUME="$(docker volume ls --format '{{.Name}}' | grep -E '(^|_)katsu_data$' | head -n1)"
+PROJECT_NAME="$(basename "$PROJECT_DIR" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
+VOLUME="$(docker volume ls -q --filter "label=com.docker.compose.project=${PROJECT_NAME}" 2>/dev/null | grep -E '(^|_)katsu_data$' | head -n1 || true)"
+[[ -n "$VOLUME" ]] || VOLUME="$(docker volume ls --format '{{.Name}}' 2>/dev/null | grep -E '(^|_)katsu_data$' | head -n1 || true)"
 if [[ -n "$VOLUME" ]]; then
   log "Archiving application data volume (${VOLUME})"
   docker run --rm -v "${VOLUME}:/data:ro" -v "${WORK_DIR}:/backup" alpine:3.20 \
     tar czf /backup/appdata.tar.gz -C /data . >/dev/null 2>&1 \
     || warn "Could not archive data volume; documents stored in the DB are still backed up."
-  [[ -f "${WORK_DIR}/appdata.tar.gz" ]] && ok "Application data archived"
+  if [[ -f "${WORK_DIR}/appdata.tar.gz" ]]; then ok "Application data archived"; fi
 else
   warn "No katsu_data volume found — skipping application data archive."
 fi
@@ -108,9 +110,11 @@ if [[ "$BACKUP_RETENTION_DAYS" =~ ^[0-9]+$ ]] && (( BACKUP_RETENTION_DAYS > 0 ))
   DELETED=0
   while IFS= read -r old; do
     [[ -n "$old" ]] || continue
-    rm -f "$old" && DELETED=$((DELETED+1))
+    if rm -f "$old"; then DELETED=$((DELETED+1)); fi
   done < <(find "$BACKUP_DIR" -maxdepth 1 -name 'katsu-backup-*.tar.gz' -type f -mtime "+${BACKUP_RETENTION_DAYS}" 2>/dev/null)
-  (( DELETED > 0 )) && ok "Pruned ${DELETED} backup(s) older than ${BACKUP_RETENTION_DAYS} days"
+  if (( DELETED > 0 )); then
+    ok "Pruned ${DELETED} backup(s) older than ${BACKUP_RETENTION_DAYS} days"
+  fi
 fi
 
 (( QUIET )) || printf '\nRestore with: sudo bash restore.sh %s\n' "$ARCHIVE"

@@ -169,7 +169,7 @@ check_requirements() {
   if [[ -n "${SSH_CONNECTION:-}" ]]; then
     local detected_ssh
     detected_ssh="$(printf '%s' "$SSH_CONNECTION" | awk '{print $4}')"
-    [[ -n "$detected_ssh" ]] && SSH_PORT="$detected_ssh"
+    if [[ -n "$detected_ssh" ]]; then SSH_PORT="$detected_ssh"; fi
   fi
   info "SSH port in use: ${SSH_PORT}"
 

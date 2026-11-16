@@ -80,7 +80,21 @@ ok "Containers removed"
 
 if (( PURGE )); then
   log "Removing Docker volumes"
-  for vol in $(docker volume ls --format '{{.Name}}' | grep -E '(^|_)katsu_(data|pgdata|redisdata|ollamadata)$|(^|_)(pgdata|redisdata|ollamadata|caddy_data|caddy_config|katsu_data)$'); do
+  PROJECT_NAME="$(basename "$PROJECT_DIR" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
+  # Scope deletion to this compose project via Docker labels (never touch
+  # volumes that belong to other stacks on the same host).
+  mapfile -t VOLUMES < <(docker volume ls -q --filter "label=com.docker.compose.project=${PROJECT_NAME}" 2>/dev/null)
+  if (( ${#VOLUMES[@]} == 0 )); then
+    warn "No labelled volumes found for project '${PROJECT_NAME}'."
+    if (( ! ASSUME_YES )); then
+      read -r -p "Try matching volumes by name pattern (*katsu*) instead? [y/N]: " vm || true
+      if [[ "$vm" =~ ^[Yy]$ ]]; then
+        mapfile -t VOLUMES < <(docker volume ls -q | grep -E '(^|_)katsu_' || true)
+      fi
+    fi
+  fi
+  for vol in "${VOLUMES[@]}"; do
+    [[ -n "$vol" ]] || continue
     docker volume rm "$vol" >/dev/null 2>&1 && ok "Removed volume ${vol}" || warn "Could not remove volume ${vol}"
   done
 
