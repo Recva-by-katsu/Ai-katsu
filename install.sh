@@ -43,11 +43,12 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
-if ! touch /var/log/katsu-install.log 2>/dev/null; then
+KATSU_LOG_FILE="${KATSU_LOG_FILE:-/var/log/katsu-install.log}"
+if ! touch "$KATSU_LOG_FILE" 2>/dev/null; then
   KATSU_LOG_FILE="/tmp/katsu-install.log"
+  touch "$KATSU_LOG_FILE" 2>/dev/null || true
 fi
 export KATSU_LOG_FILE
-touch "$KATSU_LOG_FILE"
 chmod 600 "$KATSU_LOG_FILE" 2>/dev/null || true
 
 # shellcheck source=installer/common.sh
@@ -135,6 +136,15 @@ fi
 for v in "$API_DOMAIN" "$ADMIN_DOMAIN" "$CONTACT_EMAIL"; do
   [[ -n "$v" ]] || die "Domain configuration is incomplete."
 done
+for v in "$BACKUP_DIR" "$BACKUP_REMOTE"; do
+  if [[ "$v" =~ [[:space:]] ]]; then
+    die "Backup paths must not contain spaces (got: ${v}). Re-run with a simpler path."
+  fi
+done
+if ! [[ "$BACKUP_RETENTION_DAYS" =~ ^[0-9]+$ ]]; then
+  warn "Invalid backup retention '${BACKUP_RETENTION_DAYS}' — using 7 days."
+  BACKUP_RETENTION_DAYS=7
+fi
 
 # ---------------------------------------------------------------------------
 # 1. Install system dependencies + Docker
@@ -291,12 +301,15 @@ dim "Check status: docker compose logs caddy | tail -n 30"
 step "Generating initial API key"
 KEY_FILE="$PROJECT_DIR/.initial-api-key"
 INITIAL_KEY=""
+KEY_CREATED=0
 if [[ -f "$KEY_FILE" && -s "$KEY_FILE" ]]; then
   success "Existing initial API key preserved at ${KEY_FILE} (mode 600)"
   dim "If you rotated or lost it, create a new one in Dashboard → API Keys."
 else
   set +e
-  INITIAL_KEY="$(docker compose exec -T -e KATSU_ADMIN_EMAIL="$KATSU_ADMIN_EMAIL" -e KATSU_ADMIN_PASSWORD="$KATSU_ADMIN_PASSWORD" backend python - <<'PY' 2>/dev/null
+  # Credentials come from the container environment (.env); never pass them as
+  # extra argv entries, which would be visible in the host process list.
+  INITIAL_KEY="$(docker compose exec -T backend python - <<'PY' 2>/dev/null
 import json, os, urllib.request
 
 base = "http://localhost:8000/v1"
@@ -323,11 +336,13 @@ PY
 )"
   key_status=$?
   set -e
-  if [[ $key_status -eq 0 && "$INITIAL_KEY" == sk-katsu-* ]]; then
+  if [[ $key_status -eq 0 && "$INITIAL_KEY" =~ ^sk-katsu-[A-Za-z0-9_-]+$ ]]; then
     ( umask 077; printf '%s\n' "$INITIAL_KEY" >"$KEY_FILE" )
     chmod 600 "$KEY_FILE"
+    KEY_CREATED=1
     success "Initial API key created and saved to ${KEY_FILE}"
   else
+    INITIAL_KEY=""
     warn "Could not create an initial API key automatically."
     warn "Log in to the dashboard and create one under API Keys."
   fi
@@ -366,10 +381,15 @@ ${C_BOLD}${C_GREEN}KATSU AI AUTOPILOT is running.${C_RESET}
   ${C_BOLD}Health${C_RESET}           ${API_URL%/v1}/health
 
   ${C_BOLD}Admin login${C_RESET}      ${KATSU_ADMIN_EMAIL}
-  ${C_BOLD}Admin password${C_RESET}   (the one you entered / auto-generated — stored in .env, mode 600)
 EOF
 
-if [[ -n "$INITIAL_KEY" ]]; then
+if [[ "${EXISTING_CONFIG}" == "1" ]]; then
+  printf '  %sAdmin password%s   unchanged for the existing account (bootstrap value in .env, mode 600)\n' "$C_BOLD" "$C_RESET"
+else
+  printf '  %sAdmin password%s   the one you entered / auto-generated (.env, mode 600)\n' "$C_BOLD" "$C_RESET"
+fi
+
+if [[ "$KEY_CREATED" == "1" ]]; then
   cat <<EOF
 
   ${C_BOLD}Initial API key${C_RESET} (shown once, also stored root-only in .initial-api-key):

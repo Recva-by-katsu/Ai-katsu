@@ -17,7 +17,7 @@ else
   B=''; R=''; G=''; Y=''; C=''; D=''
 fi
 
-env_get() { grep -E "^${1}=" .env 2>/dev/null | tail -n1 | cut -d= -f2-; }
+env_get() { grep -E "^${1}=" .env 2>/dev/null | tail -n1 | cut -d= -f2- || true; }
 have_docker() { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; }
 
 API_DOMAIN="$(env_get API_DOMAIN)"; API_DOMAIN="${API_DOMAIN:-ai-api.example.com}"
@@ -81,7 +81,7 @@ fi
 printf '\n%sEndpoints%s\n' "$B" "$R"
 printf '  API        https://%s/v1\n' "$API_DOMAIN"
 printf '  Dashboard  https://%s\n' "$ADMIN_DOMAIN"
-printf '  Local docs http://localhost:%s/docs (via container exec)\n' "8000"
+printf '  API docs   https://%s/docs\n' "$API_DOMAIN"
 
 printf '\n%sLocal model%s\n' "$B" "$R"
 MODELS="$(docker compose exec -T ollama ollama list 2>/dev/null | awk 'NR>1 {print "  " $0}')"
@@ -93,7 +93,7 @@ else
 fi
 
 printf '\n%sResources%s\n' "$B" "$R"
-printf '  Disk free      %s GB\n' "$(df -Ph / | awk 'NR==2 {print $4}')"
+printf '  Disk free      %s\n' "$(df -Ph / | awk 'NR==2 {print $4}')"
 printf '  Memory free    %s\n' "$(awk '/MemAvailable/ {printf "%.1f GB", $2/1024/1024}' /proc/meminfo)"
 printf '  Load average   %s\n' "$(cut -d' ' -f1-3 /proc/loadavg)"
 printf '  %sContainer usage:%s\n' "$D" "$R"

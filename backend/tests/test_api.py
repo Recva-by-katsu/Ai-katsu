@@ -215,3 +215,19 @@ def test_rag_retrieval_ranks_relevant_document(client, auth_headers):
         results = r.json()
         assert results, f"no results for {query!r}"
         assert results[0]["title"] == expected, f"{query!r} ranked {results[0]['title']} first"
+
+
+def test_rate_limit_key_uses_forwarded_client_ip():
+    from starlette.requests import Request
+
+    from app.main import client_ip
+
+    scope = {
+        "type": "http",
+        "headers": [(b"x-forwarded-for", b"203.0.113.7, 10.0.0.5")],
+        "client": ("172.18.0.5", 12345),
+    }
+    assert client_ip(Request(scope)) == "203.0.113.7"
+
+    scope_no_header = {"type": "http", "headers": [], "client": ("172.18.0.5", 12345)}
+    assert client_ip(Request(scope_no_header)) == "172.18.0.5"

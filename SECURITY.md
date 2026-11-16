@@ -148,7 +148,10 @@ system prompt instructs the model to cite `[n]` sources and say when unsure.
 
 ## 8. Resource & denial-of-service controls
 
-* slowapi rate limit per client IP (`120/min` default).
+* slowapi rate limit per **real client IP** (`120/min` default). The limiter
+  reads the first `X-Forwarded-For` entry written by Caddy/nginx (the backend is
+  never published directly), so clients do not collapse into one shared bucket
+  and the limit cannot be spoofed from the internet without traversing our proxy.
 * Per-key daily/monthly quotas; exceeding them returns `429` **before**
   inference — never silently spending beyond limits.
 * Ollama concurrency semaphore (`OLLAMA_MAX_CONCURRENT=2`), one resident model,

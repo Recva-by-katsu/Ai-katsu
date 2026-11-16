@@ -186,7 +186,7 @@ Read the full threat model and hardening guide: **[SECURITY.md](SECURITY.md)**.
 
 ## Testing status
 
-- **Executed:** 24 backend API tests (`pytest`, also re-run with the pinned
+- **Executed:** 25 backend API tests (`pytest`, also re-run with the pinned
   dependency set on Python 3.12 in CI), dashboard production build, live HTTP
   smoke of the API, Alembic baseline on an empty database, shell syntax checks.
 - **Executed in CI:** both Docker images build, the backend container boots and

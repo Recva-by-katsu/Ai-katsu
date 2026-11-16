@@ -48,7 +48,23 @@ def seed_research_sources() -> None:
     finally:
         db.close()
 
-limiter = Limiter(key_func=get_remote_address, default_limits=[f"{settings.rate_limit_per_minute}/minute"])
+def client_ip(request: Request) -> str:
+    """Rate-limit key: real client IP behind Caddy/nginx.
+
+    The backend is never published directly (only Caddy exposes 80/443), so the
+    first X-Forwarded-For entry is written by our own proxy and is trustworthy.
+    Without this, every client would share Caddy's container IP and hit a single
+    global rate-limit bucket.
+    """
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        candidate = forwarded.split(",")[0].strip()
+        if candidate:
+            return candidate
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=client_ip, default_limits=[f"{settings.rate_limit_per_minute}/minute"])
 
 
 @asynccontextmanager
@@ -74,7 +90,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title=settings.app_name, version="1.0.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="1.0.1", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(

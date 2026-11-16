@@ -16,7 +16,7 @@ no GPU, no UpCloud VPS, no Telegram/WhatsApp/provider credentials.**
 ```bash
 cd backend
 python3 -m pytest tests/ -q
-# 24 passed, 1 warning in 1.81s
+# 25 passed, 1 warning
 ```
 
 Coverage (SQLite-backed TestClient, isolated DB per run):
@@ -38,6 +38,7 @@ Coverage (SQLite-backed TestClient, isolated DB per run):
 | Migrations | `alembic upgrade head` on an empty database creates all 15 tables |
 | Messaging | Telegram webhook `200`, WhatsApp verify `403`, opt-in creates pending link, link listing |
 | Backup | JSON export schema/headers |
+| Rate limiting | forwarded client IP used as the limiter key (proxy-aware) |
 
 ### 1.2 Lint
 
@@ -63,7 +64,25 @@ for f in install.sh update.sh backup.sh restore.sh status.sh uninstall.sh instal
 # all OK; executable bits verified
 ```
 
-### 1.5 Live API smoke (real uvicorn, SQLite)
+### 1.5 Installer dry-run (stubbed system commands)
+
+`install.sh` was executed end-to-end twice with `PATH`-stubbed `apt-get`, `dpkg`,
+`ufw`, `ss`, `systemctl`, `docker`, `curl`, `openssl`, `id` and `hostname`, in a
+throw-away copy of the repository (no real Docker/systemd touched):
+
+| Check | Result |
+| --- | --- |
+| Fresh run (`--yes`, env overrides) | exit 0, `.env` written mode 600, correct keys/values |
+| Re-run with existing `.env` | exit 0, `SECRET_KEY`, `POSTGRES_PASSWORD`, admin password **preserved**, existing `.initial-api-key` preserved |
+| Missing log path | falls back to `/tmp/katsu-install.log` instead of aborting |
+| Invalid backup retention | coerced to 7 days with a warning |
+| `backup.sh` / `backup.sh --quiet` / `status.sh` / `status.sh --json` / `restore.sh --yes` | exit 0 with stubs, sensible warnings |
+| API-key creation snippet | extracted from `install.sh`, run against a live uvicorn + SQLite instance → produced `sk-katsu-…` that authenticated successfully |
+
+This caught real set -e/`unbound variable` bugs (see `CHANGELOG.md` 1.0.1). A real
+fresh-VPS run is still required — stubs cannot prove apt/Docker/network behaviour.
+
+### 1.6 Live API smoke (real uvicorn, SQLite)
 
 Started `uvicorn app.main:app` with seeded admin and exercised the API over HTTP:
 
@@ -82,7 +101,7 @@ Started `uvicorn app.main:app` with seeded admin and exercised the API over HTTP
 This proves the API surface, auth, persistence, embedding and retrieval paths work
 end-to-end without Docker. It does **not** prove inference.
 
-### 1.6 CI pipeline (GitHub Actions, executed on the pull request)
+### 1.7 CI pipeline (GitHub Actions, executed on the pull request)
 
 All jobs pass on GitHub-hosted runners (`Ubuntu latest`, Python 3.12, Node 22):
 
@@ -99,7 +118,7 @@ All jobs pass on GitHub-hosted runners (`Ubuntu latest`, Python 3.12, Node 22):
 
 Run logs: `Actions` tab on the pull request.
 
-### 1.7 Security checks executed
+### 1.8 Security checks executed
 
 * Unauthenticated `/v1/models` → `401`.
 * Research source `http://169.254.169.254/latest/meta-data/` → `400`.
