@@ -186,12 +186,16 @@ Read the full threat model and hardening guide: **[SECURITY.md](SECURITY.md)**.
 
 ## Testing status
 
-- **Executed:** 24 backend API tests (`pytest`), dashboard production build,
-  shell installer syntax checks — all passing locally at build time.
-- **Not executed in this environment:** Docker Compose bring-up, real Ollama
-  generation, live Telegram/WhatsApp delivery, Let's Encrypt issuance, restore
-  on a fresh VPS — no Docker daemon, GPU-free model runtime or provider
-  credentials were available.
+- **Executed:** 24 backend API tests (`pytest`, also re-run with the pinned
+  dependency set on Python 3.12 in CI), dashboard production build, live HTTP
+  smoke of the API, Alembic baseline on an empty database, shell syntax checks.
+- **Executed in CI:** both Docker images build, the backend container boots and
+  answers `/healthz` + `/health` + `/openapi.json` as a non-root user, and the
+  dashboard container serves the SPA.
+- **Not executed in this environment:** full Compose bring-up of all seven
+  services, real Ollama generation, live Telegram/WhatsApp delivery, Let's
+  Encrypt issuance, restore on a fresh VPS — no Docker daemon on the build host,
+  no model runtime and no provider credentials were available.
 
 Everything that was *not* verified is listed explicitly in
 **[docs/TESTING.md](docs/TESTING.md)**, together with the exact commands to

@@ -252,12 +252,23 @@ done
 # ---------------------------------------------------------------------------
 if [[ "$ENABLE_LOCAL" == "true" ]]; then
   step "Local AI model: ${OLLAMA_DEFAULT_MODEL}"
-  if docker compose exec -T ollama ollama list 2>/dev/null | grep -q "${OLLAMA_DEFAULT_MODEL%%:*}"; then
+  OLLAMA_READY=0
+  for i in $(seq 1 30); do
+    if docker compose exec -T ollama ollama list >/dev/null 2>&1; then OLLAMA_READY=1; break; fi
+    sleep 2
+  done
+  if [[ "$OLLAMA_READY" != "1" ]]; then
+    warn "Ollama did not become ready in time. Start it and pull the model later:"
+    warn "  docker compose up -d ollama && docker compose exec ollama ollama pull ${OLLAMA_DEFAULT_MODEL}"
+  elif docker compose exec -T ollama ollama list 2>/dev/null | grep -q "${OLLAMA_DEFAULT_MODEL%%:*}"; then
     success "Model already present — skipping download"
   elif [[ "$NON_INTERACTIVE" == "1" ]] || ask_yn "Download ${OLLAMA_DEFAULT_MODEL} now (~1–2 GB)?" "y"; then
     info "Pulling ${OLLAMA_DEFAULT_MODEL} (this can take several minutes)..."
-    docker compose exec -T ollama ollama pull "$OLLAMA_DEFAULT_MODEL" || warn "Model pull failed. Retry later: docker compose exec ollama ollama pull ${OLLAMA_DEFAULT_MODEL}"
-    success "Local model ready"
+    if docker compose exec -T ollama ollama pull "$OLLAMA_DEFAULT_MODEL"; then
+      success "Local model ready"
+    else
+      warn "Model pull failed. Retry later: docker compose exec ollama ollama pull ${OLLAMA_DEFAULT_MODEL}"
+    fi
   else
     warn "Skipped model download. Pull later from Dashboard → Models."
   fi

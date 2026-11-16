@@ -82,7 +82,24 @@ Started `uvicorn app.main:app` with seeded admin and exercised the API over HTTP
 This proves the API surface, auth, persistence, embedding and retrieval paths work
 end-to-end without Docker. It does **not** prove inference.
 
-### 1.6 Security checks executed
+### 1.6 CI pipeline (GitHub Actions, executed on the pull request)
+
+All jobs pass on GitHub-hosted runners (`Ubuntu latest`, Python 3.12, Node 22):
+
+| Job | What it proves |
+| --- | --- |
+| Backend lint & syntax | ruff error rules clean, `compileall` OK |
+| Backend unit & API tests | 24 tests with **pinned** `requirements.txt` on Python 3.12 |
+| Dashboard build | `npm ci` + production Vite build, artifact uploaded |
+| Docker images build | compose config validation, both images build |
+| Container boot (CI) | backend image starts on SQLite, `/healthz`, `/health`, `/openapi.json` respond, process runs as UID 10001, admin + sources seed logged |
+| Container boot (CI) | dashboard image serves the SPA over nginx |
+| Dependency & secret scan | pip-audit, npm audit, no tracked secrets |
+| Shell checks | `bash -n` for every script, executable bits |
+
+Run logs: `Actions` tab on the pull request.
+
+### 1.7 Security checks executed
 
 * Unauthenticated `/v1/models` → `401`.
 * Research source `http://169.254.169.254/latest/meta-data/` → `400`.
@@ -97,7 +114,7 @@ end-to-end without Docker. It does **not** prove inference.
 
 | Item | Why not run | How to verify on your VPS |
 | --- | --- | --- |
-| `docker compose build` / `up` | No Docker daemon in the build sandbox | `docker compose build && docker compose up -d` then `./status.sh` |
+| Full `docker compose up` (all 7 services) | No Docker daemon in the build sandbox; CI boots only the backend/dashboard images individually | `docker compose build && docker compose up -d` then `./status.sh` |
 | Real local inference (Ollama) | No Ollama runtime / model weights available | `./scripts/katsu pull qwen2.5:1.5b` then `bash tests/smoke.sh` |
 | External provider call | No provider API keys | Dashboard → Providers → add + **Test**, then chat with `model` set explicitly |
 | Provider fallback under failure | Needs two live providers | Add provider A (wrong key) + B (valid), priority 1/2, expect B to answer |
