@@ -7,6 +7,9 @@ import sys
 os.environ["DATABASE_URL"] = "sqlite:///./test_katsu.db"
 os.environ["SECRET_KEY"] = "test-secret-key-32-chars-minimum!!"
 os.environ["APP_ENV"] = "test"
+# Never let CI/host admin bootstrap variables change the fixture account.
+os.environ["KATSU_ADMIN_EMAIL"] = ""
+os.environ["KATSU_ADMIN_PASSWORD"] = ""
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -42,8 +45,13 @@ def admin_user():
             u = User(email="admin@example.com", password_hash=hash_password("admin-password-123"),
                      role="super_admin", display_name="Test Admin")
             db.add(u)
-            db.commit()
-            db.refresh(u)
+        # Make the fixture deterministic even if a seeder or another test
+        # created the account with different credentials.
+        u.password_hash = hash_password("admin-password-123")
+        u.role = "super_admin"
+        u.is_active = True
+        db.commit()
+        db.refresh(u)
         return u
     finally:
         db.close()
