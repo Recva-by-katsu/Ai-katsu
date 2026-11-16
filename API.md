@@ -373,7 +373,7 @@ See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
 ```json
 {
   "status": "ok",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "uptime_seconds": 3821,
   "database": "ok",
   "ollama": "ok",

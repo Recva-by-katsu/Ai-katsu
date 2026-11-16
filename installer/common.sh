@@ -116,7 +116,8 @@ env_set() {
 env_get() {
   local file="$1" key="$2"
   [[ -f "$file" ]] || return 0
-  grep -E "^${key}=" "$file" 2>/dev/null | tail -n1 | cut -d= -f2-
+  # grep exits 1 when the key is absent; never let that abort a set -e script.
+  grep -E "^${key}=" "$file" 2>/dev/null | tail -n1 | cut -d= -f2- || true
 }
 
 # ---------------------------------------------------------------------------

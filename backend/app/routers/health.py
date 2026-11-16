@@ -30,7 +30,7 @@ async def health(db: Session = Depends(get_db)):
     disk = shutil.disk_usage("/")
     return {
         "status": "ok" if db_ok else "degraded",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "uptime_seconds": int(time.time() - _start),
         "database": "ok" if db_ok else "error",
         "ollama": "ok" if ollama_ok else "unavailable",

@@ -3,6 +3,29 @@
 All notable changes to KATSU AI Autopilot. Format based on Keep a Changelog;
 versions follow Semantic Versioning.
 
+## [1.0.1] — 2026-11-16
+
+### Fixed
+
+- **Installer crashed on a fresh server** (`KATSU_LOG_FILE: unbound variable`):
+  the log path is now initialized with a default before use, with a `/tmp`
+  fallback when `/var/log` is not writable.
+- **Installer aborted while writing `.env`** when a key was not yet present:
+  `env_get` now tolerates a missing key instead of failing under `set -e`
+  (`installer/common.sh`, `backup.sh`, `restore.sh`, `status.sh`).
+- **Initial API key handling**: the key is only reported when it matches
+  `sk-katsu-…` and was actually saved; admin credentials are no longer passed as
+  visible `docker compose exec -e` arguments.
+- **Validation before writing `.env`**: backup retention must be numeric
+  (falls back to 7) and backup paths must not contain spaces.
+- **Rate limiting behind the proxy**: the limiter now keys on the first
+  `X-Forwarded-For` entry (real client IP) instead of Caddy's container IP, so
+  all clients no longer share one global bucket. Covered by a new test.
+- **Status output**: disk usage no longer prints a duplicated unit; docs link
+  points at the public API domain.
+- Installer summary distinguishes a fresh install from an update-safe re-run
+  when describing admin credentials.
+
 ## [1.0.0] — 2026-11-16
 
 First complete release: self-hosted hybrid AI infrastructure for a single

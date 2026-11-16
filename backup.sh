@@ -26,7 +26,7 @@ die()  { printf '✖ %s\n' "$*" >&2; exit 1; }
 command -v docker >/dev/null 2>&1 || die "Docker not available."
 
 # Load non-secret settings only.
-env_get() { grep -E "^${1}=" .env 2>/dev/null | tail -n1 | cut -d= -f2-; }
+env_get() { grep -E "^${1}=" .env 2>/dev/null | tail -n1 | cut -d= -f2- || true; }
 BACKUP_DIR="$(env_get BACKUP_DIR)"; BACKUP_DIR="${BACKUP_DIR:-${PROJECT_DIR}/backups}"
 BACKUP_RETENTION_DAYS="$(env_get BACKUP_RETENTION_DAYS)"; BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
 BACKUP_REMOTE="$(env_get BACKUP_REMOTE)"

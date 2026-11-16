@@ -33,7 +33,7 @@ die()  { printf '✖ %s\n' "$*" >&2; exit 1; }
 [[ "$(id -u)" -eq 0 ]] || die "Run with sudo: sudo bash restore.sh"
 command -v docker >/dev/null 2>&1 || die "Docker not available."
 
-env_get() { grep -E "^${1}=" .env 2>/dev/null | tail -n1 | cut -d= -f2-; }
+env_get() { grep -E "^${1}=" .env 2>/dev/null | tail -n1 | cut -d= -f2- || true; }
 BACKUP_DIR="$(env_get BACKUP_DIR)"; BACKUP_DIR="${BACKUP_DIR:-${PROJECT_DIR}/backups}"
 
 if [[ -z "$ARCHIVE" ]]; then
