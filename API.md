@@ -1,0 +1,422 @@
+# KATSU AI — API reference
+
+Base URL: `https://<API_DOMAIN>/v1`
+
+All endpoints require `Authorization: Bearer <token>` where `<token>` is either
+
+* a **JWT** from `POST /auth/login` (dashboard/admin use), or
+* a **KATSU API key**: `sk-katsu-…` (created once, stored hashed).
+
+OpenAPI/Swagger UI is served at `https://<API_DOMAIN>/docs`.
+
+---
+
+## Contents
+
+1. [Conventions](#conventions)
+2. [Authentication & users](#authentication--users)
+3. [API keys](#api-keys)
+4. [Inference](#inference)
+5. [Embeddings](#embeddings)
+6. [Usage](#usage)
+7. [Persistent memory](#persistent-memory)
+8. [Knowledge base (RAG)](#knowledge-base-rag)
+9. [Admin: providers & models](#admin-providers--models)
+10. [Admin: web research](#admin-web-research)
+11. [Admin: fine-tuning](#admin-fine-tuning)
+12. [Admin: settings, logs, backup](#admin-settings-logs-backup)
+13. [Messaging integrations](#messaging-integrations)
+14. [Health](#health)
+15. [Errors & limits](#errors--limits)
+
+---
+
+## Conventions
+
+* JSON request/response unless noted (multipart for uploads).
+* Timestamps are ISO-8601 UTC.
+* Errors: `{"detail": "message"}` with an HTTP status code.
+* Streaming uses Server-Sent Events (`data: {...}\n\n`, terminated by `data: [DONE]`).
+* IDs are UUID strings.
+
+---
+
+## Authentication & users
+
+### POST /auth/login
+
+```bash
+curl -X POST https://ai-api.example.com/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.com","password":"••••••••"}'
+```
+
+```json
+{ "access_token": "eyJhbGciOi...", "token_type": "bearer" }
+```
+
+JWT lifetime: 24 h (`jwt_expire_minutes`). `401` on bad credentials,
+`403` when the account is disabled.
+
+### GET /auth/me
+
+Returns the current user: `{id, email, role, is_active, display_name}`.
+
+### Admin user management
+
+| Method | Path | Body |
+| --- | --- | --- |
+| GET | `/admin/users` | — |
+| POST | `/admin/users` | `{email, password (≥8), role: super_admin\|admin\|user, display_name}` |
+| PATCH | `/admin/users/{user_id}` | `{role?, is_active?, display_name?}` |
+
+Admin role required. Roles:
+
+* `super_admin` — everything, including other admins.
+* `admin` — tenant-wide visibility, providers, research, settings, logs.
+* `user` — own API keys, memory, documents; can use global knowledge.
+
+---
+
+## API keys
+
+Keys are `sk-katsu-` + random; only the SHA-256 hash and a prefix are stored.
+The raw key is returned **once** at creation/rotation.
+
+| Method | Path | Body / Notes |
+| --- | --- | --- |
+| POST | `/api-keys` | `{name, daily_limit, monthly_limit, expires_in_days?, allowed_providers: []}` → includes `raw_key` |
+| GET | `/api-keys` | Lists own keys (admins: all) |
+| POST | `/api-keys/{id}/revoke` | 204, key disabled |
+| POST | `/api-keys/{id}/rotate` | New raw key, old key invalid immediately |
+
+`allowed_providers` restricts which external providers a key may use
+(`[]` = all). Quotas are counted per key and reset daily/monthly.
+
+---
+
+## Inference
+
+### GET /models
+
+OpenAI-compatible model list: installed Ollama models, every model from enabled
+providers, plus the virtual `auto` (router) model.
+
+```json
+{"object":"list","data":[{"id":"qwen2.5:1.5b","object":"model","owned_by":"ollama"},
+                          {"id":"auto","object":"model","owned_by":"katsu-router"}]}
+```
+
+### POST /chat/completions
+
+```json
+{
+  "model": "auto",
+  "messages": [{"role": "user", "content": "Explain pgvector in one paragraph"}],
+  "temperature": 0.7,
+  "max_tokens": 512,
+  "stream": false,
+  "use_rag": false,
+  "collection": null,
+  "top_k": 5
+}
+```
+
+* `model`: `auto` (router), a local model name, or a provider model id.
+* `use_rag`: inject retrieved knowledge into a system message and return
+  citations. Retrieval is tenant-isolated (own documents + approved global).
+* `stream`: SSE chunks in OpenAI format.
+
+Response (non-stream):
+
+```json
+{
+  "id": "chatcmpl-9f2c…",
+  "object": "chat.completion",
+  "created": 1730000000,
+  "model": "qwen2.5:1.5b",
+  "choices": [{"index": 0, "message": {"role": "assistant", "content": "…"}, "finish_reason": "stop"}],
+  "usage": {"prompt_tokens": 42, "completion_tokens": 180, "total_tokens": 222},
+  "provider": "ollama",
+  "citations": []
+}
+```
+
+Streaming example:
+
+```bash
+curl -N https://ai-api.example.com/v1/chat/completions \
+  -H "Authorization: Bearer $KATSU_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model":"auto","stream":true,"messages":[{"role":"user","content":"hello"}]}'
+```
+
+RAG example:
+
+```bash
+curl -X POST .../v1/chat/completions \
+  -H "Authorization: Bearer $KATSU_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model":"auto","use_rag":true,"collection":"handbook",
+       "messages":[{"role":"user","content":"What is the leave policy?"}]}'
+```
+
+Routing behaviour (`ROUTER_DEFAULT`):
+
+| Policy | Behaviour |
+| --- | --- |
+| `hybrid` | Local for simple prompts, external for complexity keywords (reason, analyze, code, debug, refactor, math, proof, plan) |
+| `local` | Always local; error `502` if unavailable |
+| `external` | Always external providers by priority |
+
+Fallback (`ROUTER_FALLBACK=true`) tries local, then providers in priority order,
+then the next provider on timeout/error. Streaming prefers local, then the
+highest-priority provider. Usage and estimated cost are recorded for every call.
+
+---
+
+## Embeddings
+
+### POST /embeddings
+
+```json
+{"input": "katsu", "model": "embedding"}
+```
+
+`input` may be a string or array. Returns L2-normalised 384-dim vectors from the
+deterministic local hash embedder (no external calls, CPU-cheap):
+
+```json
+{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.031,…]}],
+ "model":"embedding","usage":{"prompt_tokens":2,"total_tokens":2}}
+```
+
+---
+
+## Usage
+
+### GET /usage
+
+```json
+{
+  "total_requests": 128,
+  "total_tokens": 84210,
+  "total_cost": 0.0412,
+  "by_day": [{"date": "2026-11-16", "requests": 12, "tokens": 9001, "cost": 0.003}],
+  "recent": [{"id":"…","model":"qwen2.5:1.5b","provider":"ollama","total_tokens":222,
+              "estimated_cost":0.0,"endpoint":"/chat/completions","created_at":"…"}]
+}
+```
+
+Admins see all users; users see their own records.
+
+---
+
+## Persistent memory
+
+| Method | Path | Body / Query |
+| --- | --- | --- |
+| POST | `/memory` | `{kind: fact\|preference\|project\|summary, content, expires_in_days?}` |
+| GET | `/memory?q=&kind=` | semantic/keyword search |
+| DELETE | `/memory/{id}` | 204 |
+| GET | `/memory/export` | JSON export of the caller's memory |
+
+Limits: `memory_max_entries_per_user` (default 1000), retention
+`MEMORY_RETENTION_DAYS` (expired entries purged lazily). Memory is strictly
+per user — no cross-tenant reads.
+
+---
+
+## Knowledge base (RAG)
+
+### POST /knowledge/upload (multipart)
+
+```bash
+curl -X POST https://ai-api.example.com/v1/knowledge/upload \
+  -H "Authorization: Bearer $KATSU_API_KEY" \
+  -F "file=@handbook.pdf" -F "collection=handbook" -F "is_global=false"
+```
+
+* Types: `.pdf .txt .docx .md .markdown .html .htm`
+* Max size: `MAX_UPLOAD_MB` (default 25 MB)
+* Response: `{id, title, chunks, collection, fingerprint}`
+* `is_global=true` requires admin; global docs are visible to all approved users.
+* Duplicate content is detected via a fingerprint.
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/knowledge?collection=&q=` | list accessible documents |
+| GET | `/knowledge/search?q=&top_k=&collection=` | vector search with scores |
+| POST | `/knowledge/{id}/approve` | admin: approve research-sourced knowledge |
+| DELETE | `/knowledge/{id}` | owner or admin |
+
+Retrieval is scoped to the caller: their own documents plus approved global
+knowledge (admins see everything).
+
+---
+
+## Admin: providers & models
+
+### Providers
+
+| Method | Path |
+| --- | --- |
+| GET | `/admin/providers` |
+| POST | `/admin/providers` |
+| PATCH | `/admin/providers/{id}` |
+| DELETE | `/admin/providers/{id}` |
+| POST | `/admin/providers/{id}/test` |
+
+Create body:
+
+```json
+{
+  "name": "openrouter",
+  "kind": "openai_compatible",
+  "base_url": "https://openrouter.ai/api/v1",
+  "api_key": "sk-or-…",
+  "models": ["openai/gpt-4o-mini"],
+  "priority": 1,
+  "is_enabled": true,
+  "timeout_seconds": 60,
+  "max_retries": 2,
+  "cost_per_1k_input": 0.00015,
+  "cost_per_1k_output": 0.0006
+}
+```
+
+API keys are encrypted at rest and never returned in responses.
+
+### Local models (Ollama)
+
+| Method | Path | Body |
+| --- | --- | --- |
+| GET | `/admin/models` | — (installed + configured default) |
+| POST | `/admin/models/pull` | `{"model": "qwen2.5:1.5b"}` |
+| DELETE | `/admin/models/{model}` | — |
+
+One model stays resident (`OLLAMA_MAX_LOADED_MODELS=1`) to fit 8 GB RAM.
+
+---
+
+## Admin: web research
+
+| Method | Path | Body / Notes |
+| --- | --- | --- |
+| GET | `/admin/research/sources` | list (seeded with curated RSS feeds) |
+| POST | `/admin/research/sources` | `{url, kind: website\|rss\|docs, trust_level}` — SSRF-validated |
+| DELETE | `/admin/research/sources/{id}` | — |
+| POST | `/admin/research/run` | run a cycle immediately |
+| GET | `/admin/research/runs` | recent runs with counts + errors |
+
+Rules enforced by the fetcher: public hosts only (no private IPs, no cloud
+metadata `169.254.169.254`), 20 s timeout, 2 MB cap, 3 redirects, HTML/RSS
+extraction, injection sanitising, dedupe by fingerprint. With
+`RESEARCH_REQUIRE_APPROVAL=true` new documents are stored but not searchable
+until approved.
+
+---
+
+## Admin: fine-tuning
+
+| Method | Path | Body / Notes |
+| --- | --- | --- |
+| GET | `/admin/finetune/datasets` | list datasets |
+| POST | `/admin/finetune/datasets` | `{name, version}` |
+| POST | `/admin/finetune/datasets/{id}/import` | multipart JSONL, validated |
+| GET | `/admin/finetune/datasets/{id}/export` | JSONL download |
+| GET | `/admin/finetune/jobs` | training job records |
+| POST | `/admin/finetune/jobs` | `{name, dataset_id?, method: lora\|qlora, base_model, config}` |
+
+Training does **not** run on the VPS. Jobs produce a configuration + dataset for
+external GPU infrastructure; import the resulting artifact as a new model in
+your serving stack.
+
+---
+
+## Admin: settings, logs, backup
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/admin/settings` | key/value store; secrets returned as `********` |
+| PUT | `/admin/settings` | `{key, value}`; sending `********` keeps the stored secret |
+| GET | `/admin/logs?limit=100` | audit log (max 500) |
+| POST | `/admin/backup` | triggers host script if mounted, else explains |
+| GET | `/admin/backup/export` | portable JSON dump of all tables (attachment) |
+
+Settings stored here override `.env` for integration credentials
+(`telegram_bot_token`, `whatsapp_access_token`, …) without a restart.
+
+---
+
+## Messaging integrations
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/telegram/webhook` | Telegram Bot API updates (secret header enforced if configured) |
+| POST | `/whatsapp/webhook` | WhatsApp Cloud API messages |
+| GET | `/whatsapp/webhook` | Meta verification challenge |
+| GET | `/admin/telegram/links` | linked Telegram users |
+| DELETE | `/admin/telegram/links/{id}` | unlink |
+| POST | `/admin/telegram/test` | `{chat_id, text?}` real Bot API send |
+| POST | `/admin/telegram/set-webhook` | `{url}` registers webhook |
+| GET | `/admin/whatsapp/links` | numbers + opt-in state |
+| DELETE | `/admin/whatsapp/links/{id}` | unlink |
+| POST | `/admin/whatsapp/test` | `{to, text?}` real Cloud API send |
+
+See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
+
+---
+
+## Health
+
+### GET /health (no `/v1`, no auth)
+
+```json
+{
+  "status": "ok",
+  "version": "1.0.0",
+  "uptime_seconds": 3821,
+  "database": "ok",
+  "ollama": "ok",
+  "disk_free_gb": 24.6,
+  "disk_total_gb": 38.1
+}
+```
+
+`GET /healthz` is the container liveness probe (plain `{"status":"ok"}`).
+
+---
+
+## Errors & limits
+
+| Code | Meaning |
+| --- | --- |
+| 400 | Validation error (bad file type, SSRF-blocked URL, missing field) |
+| 401 | Missing/invalid token |
+| 403 | Insufficient role, disabled account, bad webhook secret |
+| 404 | Resource not found or not owned by caller |
+| 413 | Upload larger than `MAX_UPLOAD_MB` |
+| 422 | Unprocessable content (e.g. unreadable PDF) |
+| 429 | Daily/monthly quota exceeded, or rate limit hit |
+| 502 | All inference backends failed |
+
+Rate limiting: `RATE_LIMIT_PER_MINUTE` (default 120) per client IP via slowapi.
+Quotas are per API key; a rejected request never silently spends beyond the
+limit — it returns `429` and records no usage.
+
+### Client example (Python)
+
+```python
+import httpx
+
+with httpx.stream(
+    "POST",
+    "https://ai-api.example.com/v1/chat/completions",
+    headers={"Authorization": f"Bearer {API_KEY}"},
+    json={"model": "auto", "stream": True,
+          "messages": [{"role": "user", "content": "hi"}]},
+    timeout=120,
+) as r:
+    for line in r.iter_lines():
+        if line.startswith("data: "):
+            print(line[6:])
+```

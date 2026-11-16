@@ -1,0 +1,128 @@
+# Architecture
+
+## 1. Components
+
+| Service | Image / build | Responsibility | Resources |
+| --- | --- | --- | --- |
+| `caddy` | `caddy:2-alpine` | TLS termination, routing, security headers | minimal |
+| `backend` | `backend/Dockerfile` (FastAPI + uvicorn) | API, router, RAG, memory, auth, admin | 2 CPU / 2 GB |
+| `dashboard` | `dashboard/Dockerfile` (Vite build → nginx) | Admin SPA + `/v1` proxy | 0.5 CPU / 256 MB |
+| `db` | `pgvector/pgvector:pg16` | Relational data + embeddings storage | 1 CPU / 1 GB |
+| `redis` | `redis:7-alpine` | Cache/queue substrate, LRU 256 MB | small |
+| `ollama` | `ollama/ollama` | CPU inference, one resident model | 2 CPU / 3 GB |
+| `research-worker` | backend image, different command | Autonomous learning loop | 0.5 CPU / 512 MB |
+
+Only Caddy publishes host ports (80/443). Everything else is on the internal
+network.
+
+## 2. Backend layout
+
+```
+backend/app/
+├── main.py            FastAPI assembly, lifespan (init_db, admin seed, source seed)
+├── config.py          pydantic-settings (env + .env)
+├── database.py        engine/session, SQLite (NullPool) vs Postgres (pooled)
+├── models.py          SQLAlchemy 2.0 ORM (14 tables)
+├── schemas.py         request/response models
+├── security.py        bcrypt, API keys, JWT, secret encryption
+├── deps.py            bearer auth, roles, quotas, audit
+├── routers/           auth, chat, memory, knowledge, admin, telegram, whatsapp, health
+├── services/
+│   ├── providers.py   Ollama + OpenAI-compatible adapters (retry/timeout/usage)
+│   ├── router.py      hybrid routing, fallback, concurrency, cost recording
+│   ├── embeddings.py  deterministic 384-dim hash embeddings + cosine
+│   ├── rag.py         extraction, chunking, indexing, tenant-scoped search
+│   ├── research.py    SSRF guard, sanitising, fetch/parse, pipeline
+│   └── runtime.py     DB settings override > .env (masked reads)
+└── workers/research_worker.py   periodic loop
+```
+
+## 3. Data model
+
+| Table | Purpose |
+| --- | --- |
+| `users` | accounts, bcrypt hash, role, active flag |
+| `api_keys` | hashed keys, prefix, quotas, expiry, provider allow-list |
+| `providers` | external OpenAI-compatible endpoints, encrypted keys, priority, costs |
+| `usage_records` | per-request tokens/cost/model/provider/endpoint |
+| `memories` | per-user kind/content/embedding/expiry |
+| `documents` | knowledge metadata: source, domain, collection, trust, approval, fingerprint |
+| `chunks` | chunk text + 384-dim vector + document link |
+| `research_sources` | allow-listed feeds/docs with trust level |
+| `research_runs` | run status, sources checked, documents added |
+| `datasets`, `training_jobs` | fine-tuning workflow + LoRA/QLoRA configs |
+| `telegram_links`, `whatsapp_links` | chat id → KATSU user, opt-in state |
+| `audit_logs` | actor, action, detail, IP |
+| `settings` | dashboard-managed overrides (masked on read) |
+
+Vectors are stored as JSON-serialised float arrays and compared in Python.
+That keeps the schema portable between SQLite (dev/test) and Postgres while the
+`pgvector` extension is enabled and available for a future native column. At the
+expected corpus size for a single VPS (tens of thousands of chunks) this is fast
+and avoids a second embedding model service.
+
+## 4. Inference & routing
+
+```
+request ─► auth ─► quota ─► RAG/memory injection ─► router
+                                                  ├─ local (Ollama, semaphore=2)
+                                                  └─ external providers (priority, retry)
+                                                        └─ fallback on error/timeout
+        ◄─ response + usage/cost record + audit
+```
+
+* Complexity heuristic: keyword scan for reasoning/coding/math terms →
+  external when `ROUTER_DEFAULT=hybrid`.
+* Explicit `model` prefers a provider that lists it, otherwise the local model.
+* `allowed_providers` from the API key filters the candidate set.
+* Streaming always flushes tokens; usage for streaming is recorded by the
+  adapter when the provider returns usage.
+
+## 5. RAG pipeline
+
+1. Extract text (pypdf, python-docx, charset-normalised text, BeautifulSoup for HTML).
+2. Fingerprint (SHA-256 of normalised text) → duplicate suppression per owner.
+3. Chunk (≈1000 chars, 200 overlap) and embed with the local hash embedder.
+4. Store document + chunks with collection, trust level, global/approval flags.
+5. Search: cosine similarity over chunks the caller may access, top-k, optional
+   collection filter; results include title, URL, score and chunk text.
+6. Chat with `use_rag` prepends retrieved context as a system message and returns
+   `citations` in the response.
+
+Hash embeddings are deterministic and dependency-free: they give stable lexical
+similarity without downloading a transformer, which matters on a CPU-only VPS
+where local generation already uses the available cores. Retrieval quality is
+lexical-semantic rather than deep-semantic; swapping in a real embedding model
+is a one-file change (`services/embeddings.py`).
+
+## 6. Research pipeline
+
+```
+sources (RSS/docs/website)
+   └─ SSRF validate → fetch (20 s, 2 MB, 3 redirects) → sanitise
+        → extract text → fingerprint dedupe → summarise (local)
+        → embed → store document/chunks (approval-gated)
+        → record run metrics
+```
+
+Runs happen in the `research-worker` container at
+`RESEARCH_INTERVAL_HOURS`, capped at `research_max_pages_per_run`, with sleeps
+between fetches. The worker never mutates model weights or system prompts.
+
+## 7. Dashboard
+
+React 18 + Vite, single-page, dark theme, responsive. JWT in `localStorage`,
+`fetch` wrapper injects the bearer token; nginx proxies `/v1` to the backend so
+the browser only talks to its own origin (no CORS or localhost assumptions).
+Every page performs real API calls — there are no mock controls.
+
+## 8. Why these choices for 4 vCPU / 8 GB / no GPU
+
+* One small Q4 model (1.5B) keeps generation responsive while leaving RAM for
+  Postgres and page cache.
+* Hash embeddings avoid a second inference model.
+* Research runs in a tiny separate container so it can be stopped or starved
+  without affecting the API.
+* Postgres + Redis are constrained with explicit CPU/memory limits and the cache
+  uses an LRU policy.
+* CPU-only: no CUDA base images, no GPU drivers, no model sharding.

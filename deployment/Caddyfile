@@ -1,0 +1,75 @@
+# KATSU AI Autopilot — Caddy reverse proxy with automatic HTTPS.
+# Domains come from .env (API_DOMAIN / ADMIN_DOMAIN) which the caddy service
+# loads via env_file. Override here only for custom deployments.
+#
+# Layout:
+#   https://<API_DOMAIN>    -> FastAPI backend (/v1, /health, /docs, /openapi.json)
+#   https://<ADMIN_DOMAIN>  -> dashboard nginx (SPA + /v1 proxy)
+
+{
+	email {$CONTACT_EMAIL:admin@example.com}
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$API_DOMAIN:ai-api.example.com} {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# API + streaming (SSE) endpoints
+	handle /v1/* {
+		reverse_proxy backend:8000 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle /health {
+		reverse_proxy backend:8000
+	}
+	handle /healthz {
+		reverse_proxy backend:8000
+	}
+
+	# OpenAPI documentation
+	handle /docs {
+		reverse_proxy backend:8000
+	}
+	handle /docs/* {
+		reverse_proxy backend:8000
+	}
+	handle /redoc {
+		reverse_proxy backend:8000
+	}
+	handle /openapi.json {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		respond "KATSU AI API — see /docs" 200
+	}
+}
+
+{$ADMIN_DOMAIN:ai-admin.example.com} {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	reverse_proxy dashboard:80 {
+		header_up X-Real-IP {remote_host}
+	}
+}

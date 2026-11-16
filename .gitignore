@@ -1,0 +1,49 @@
+# --- Secrets & runtime state (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+.initial-api-key
+
+# --- Backups & local data ---
+backups/
+data/
+*.sql
+*.sql.gz
+*.tar.gz
+test_katsu.db
+*.db
+*.db-journal
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
+
+# --- Node / dashboard ---
+node_modules/
+dashboard/dist/
+.vite/
+npm-debug.log*
+yarn-error.log*
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.log
+
+# --- Installer state ---
+installer/.state
+.katsu-install-state
