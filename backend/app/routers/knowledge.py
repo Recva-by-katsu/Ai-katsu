@@ -1,6 +1,8 @@
 """RAG knowledge upload / search / management."""
 from __future__ import annotations
 
+import zipfile
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 
@@ -13,7 +15,8 @@ from ..services import rag
 settings = get_settings()
 router = APIRouter(tags=["knowledge"])
 
-ALLOWED_EXTS = (".pdf", ".txt", ".docx", ".md", ".markdown", ".html", ".htm")
+ALLOWED_EXTS = rag.SUPPORTED_TEXT_EXTS
+ARCHIVE_EXTS = (".zip",)
 
 
 @router.post("/knowledge/upload")
@@ -25,30 +28,53 @@ async def upload_knowledge(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if not file.filename or not file.filename.lower().endswith(ALLOWED_EXTS):
-        raise HTTPException(status_code=400, detail=f"Unsupported file type. Allowed: {', '.join(ALLOWED_EXTS)}")
+    name = (file.filename or "").lower()
+    is_archive = name.endswith(ARCHIVE_EXTS)
+    if not file.filename or not name.endswith(ALLOWED_EXTS + ARCHIVE_EXTS):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type. Allowed: {', '.join(ALLOWED_EXTS + ARCHIVE_EXTS)}",
+        )
     data = await file.read()
     max_bytes = settings.max_upload_mb * 1024 * 1024
     if len(data) > max_bytes:
         raise HTTPException(status_code=413, detail=f"File too large (max {settings.max_upload_mb}MB)")
     if len(data) == 0:
         raise HTTPException(status_code=400, detail="Empty file")
-    try:
-        text = rag.extract_text(file.filename, data)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(status_code=422, detail=f"Extraction failed: {e}")
-    if len(text.strip()) < 20:
-        raise HTTPException(status_code=422, detail="Could not extract meaningful text")
     # Global knowledge requires admin
     if is_global and user.role not in ("admin", "super_admin"):
         raise HTTPException(status_code=403, detail="Only admins can publish global knowledge")
-    doc = rag.index_document(
-        db, user, title=file.filename, text=text, source_type="upload",
-        collection=collection, trust_level="user", is_global=is_global, is_approved=True,
-    )
+
+    def index_one(title: str, payload: bytes) -> dict:
+        try:
+            text = rag.extract_text(str(title), payload)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=422, detail=f"Extraction failed for {title}: {e}")
+        if len(text.strip()) < 20:
+            raise HTTPException(status_code=422, detail=f"Could not extract meaningful text from {title}")
+        doc = rag.index_document(
+            db, user, title=str(title), text=text, source_type="upload",
+            collection=collection, trust_level="user", is_global=is_global, is_approved=True,
+        )
+        return {"id": doc.id, "title": doc.title, "chunks": len(doc.chunks),
+                "fingerprint": doc.fingerprint}
+
+    if is_archive:
+        try:
+            members = rag.extract_archive_files(file.filename, data)
+        except (zipfile.BadZipFile, ValueError) as e:
+            raise HTTPException(status_code=422, detail=f"Archive rejected: {e}")
+        if not members:
+            raise HTTPException(status_code=422, detail="No supported documents found in the archive")
+        indexed = [index_one(title, payload) for title, payload in members]
+        audit(db, user.id, "knowledge.upload_archive",
+              f"{file.filename} ({len(indexed)} files)", request.client.host if request.client else "")
+        return {"archive": file.filename, "count": len(indexed), "collection": collection,
+                "documents": indexed}
+
+    doc = index_one(file.filename, data)
     audit(db, user.id, "knowledge.upload", file.filename, request.client.host if request.client else "")
-    return {"id": doc.id, "title": doc.title, "chunks": len(doc.chunks), "collection": doc.collection,
-            "fingerprint": doc.fingerprint}
+    return {**doc, "collection": collection}
 
 
 @router.get("/knowledge")

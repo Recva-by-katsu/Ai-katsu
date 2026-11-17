@@ -12,6 +12,7 @@ import Learning from './pages/Learning.jsx'
 import Memory from './pages/Memory.jsx'
 import Finetune from './pages/Finetune.jsx'
 import Skills from './pages/Skills.jsx'
+import Playground from './pages/Playground.jsx'
 import Telegram from './pages/Telegram.jsx'
 import WhatsApp from './pages/WhatsApp.jsx'
 import SecurityLogs from './pages/SecurityLogs.jsx'
@@ -30,6 +31,7 @@ const NAV = [
     items: [
       ['/models', 'Local models'],
       ['/providers', 'Providers'],
+      ['/playground', 'Playground'],
       ['/skills', 'Skills'],
     ],
   },
@@ -227,6 +229,7 @@ export default function App() {
             <Route path="/api-keys" element={<ApiKeys />} />
             <Route path="/models" element={<Models />} />
             <Route path="/providers" element={<Providers />} />
+            <Route path="/playground" element={<Playground />} />
             <Route path="/skills" element={<Skills />} />
             <Route path="/usage" element={<Usage />} />
             <Route path="/knowledge" element={<Knowledge />} />

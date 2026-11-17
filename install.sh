@@ -209,6 +209,8 @@ write_env ENABLE_LOCAL "$ENABLE_LOCAL"
 write_env ENABLE_EXTERNAL "$ENABLE_EXTERNAL"
 write_env OLLAMA_BASE_URL "http://ollama:11434"
 write_env OLLAMA_DEFAULT_MODEL "$OLLAMA_DEFAULT_MODEL"
+write_env OLLAMA_VISION_MODEL "${OLLAMA_VISION_MODEL:-qwen2.5vl:3b}"
+write_env VISION_MAX_IMAGE_MB "10"
 write_env OLLAMA_TIMEOUT 180
 write_env OLLAMA_MAX_CONCURRENT 2
 write_env OLLAMA_CONTEXT_LENGTH 4096
@@ -356,6 +358,20 @@ if [[ "$ENABLE_LOCAL" == "true" ]]; then
     fi
   else
     warn "Skipped model download. Pull later from Dashboard → Models."
+  fi
+
+  # Vision (images) is optional: a separate multimodal model is required.
+  VISION_MODEL="${OLLAMA_VISION_MODEL:-qwen2.5vl:3b}"
+  if docker compose exec -T ollama ollama list 2>/dev/null | grep -q "${VISION_MODEL%%:*}"; then
+    success "Vision model already present (${VISION_MODEL})"
+  elif [[ "$NON_INTERACTIVE" != "1" ]] && ask_yn "Also download the vision model ${VISION_MODEL} (~3 GB, for image input)?" "n"; then
+    if docker compose exec -T ollama ollama pull "$VISION_MODEL"; then
+      success "Vision model ready — send images with model=\"auto\""
+    else
+      warn "Vision model pull failed. Retry later: docker compose exec ollama ollama pull ${VISION_MODEL}"
+    fi
+  else
+    dim "Skipped vision model. Image requests will fail until it is pulled (Dashboard → Models or ollama pull ${VISION_MODEL})."
   fi
 else
   info "Local AI disabled — skipping model download"

@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     ollama_timeout: float = 120.0
     ollama_max_concurrent: int = 2
     ollama_context_length: int = 4096
+    # Vision model used automatically when a request contains images and the
+    # client asked for "auto". Pull it with: docker compose exec ollama ollama pull qwen2.5vl:3b
+    ollama_vision_model: str = "qwen2.5vl:3b"
+    vision_max_image_mb: int = 10
 
     external_default_base_url: str = "https://api.openai.com/v1"
     external_timeout: float = 60.0

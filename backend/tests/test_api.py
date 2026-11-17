@@ -1,6 +1,8 @@
 """Core API tests: health, auth, chat validation, memory, knowledge, quotas."""
 from __future__ import annotations
 
+import pytest
+
 
 def test_health(client):
     r = client.get("/health")
@@ -351,3 +353,108 @@ def test_chat_rejects_unknown_skill(client, auth_headers):
     }, headers=auth_headers)
     assert r.status_code == 404
     assert "skill" in r.json()["detail"].lower()
+
+
+# --------------------------------------------------------------------------- #
+# Vision (images) and archives
+# --------------------------------------------------------------------------- #
+PNG_1PX = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def test_to_ollama_messages_converts_image_parts():
+    from app.services.providers import ProviderError, to_ollama_messages
+
+    converted = to_ollama_messages([
+        {"role": "system", "content": "Kamu Katsu AI"},
+        {"role": "user", "content": [
+            {"type": "text", "text": "gambar apa ini?"},
+            {"type": "image_url", "image_url": {"url": PNG_1PX}},
+        ]},
+    ])
+    assert converted[0] == {"role": "system", "content": "Kamu Katsu AI"}
+    user = converted[1]
+    assert user["content"] == "gambar apa ini?"
+    assert user["images"] and isinstance(user["images"][0], str)
+    assert not user["images"][0].startswith("data:")  # Ollama wants raw base64
+
+    # Remote URLs are refused (SSRF surface) instead of silently dropped.
+    with pytest.raises(ProviderError):
+        to_ollama_messages([{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": "https://example.com/cat.png"}},
+        ]}])
+
+
+def test_chat_with_image_uses_vision_model(client, auth_headers, monkeypatch):
+    from app.config import get_settings
+
+    captured: dict = {}
+
+    async def fake_route_chat(db, messages, **kwargs):
+        captured["model"] = kwargs.get("model")
+        captured["messages"] = messages
+        return {"content": "Ini gambar kucing.", "model": kwargs.get("model"), "provider": "ollama",
+                "prompt_tokens": 5, "completion_tokens": 3}
+
+    monkeypatch.setattr("app.routers.chat.route_chat", fake_route_chat)
+
+    r = client.post("/v1/chat/completions", json={
+        "model": "auto",
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "apa isi gambar ini?"},
+            {"type": "image_url", "image_url": {"url": PNG_1PX}},
+        ]}],
+    }, headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert captured["model"] == get_settings().ollama_vision_model
+    # The multimodal parts are forwarded untouched to the router/adapter.
+    assert isinstance(captured["messages"][0]["content"], list)
+
+
+def test_models_endpoint_exposes_vision_model(client, auth_headers):
+    ids = [m["id"] for m in client.get("/v1/models", headers=auth_headers).json()["data"]]
+    from app.config import get_settings
+    assert get_settings().ollama_vision_model in ids
+
+
+def make_zip(files: dict[str, bytes]) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+        zf.writestr("__MACOSX/._junk", b"ignored")
+        zf.writestr("image.png", b"\x89PNG not indexable")
+    return buf.getvalue()
+
+
+def test_zip_upload_indexes_supported_documents(client, auth_headers):
+    payload = make_zip({
+        "notes/handbook.md": b"# Handbook\n\nKatsu AI memakai pgvector untuk retrieval dokumen.",
+        "notes/faq.txt": b"Pertanyaan umum: bagaimana cara membuat API key di dashboard?",
+    })
+    r = client.post("/v1/knowledge/upload", headers=auth_headers,
+                    files={"file": ("bundle.zip", payload, "application/zip")},
+                    data={"collection": "zip-test"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["count"] == 2
+    titles = {d["title"] for d in body["documents"]}
+    assert titles == {"handbook.md", "faq.txt"}
+
+    found = client.get("/v1/knowledge/search", headers=auth_headers,
+                       params={"q": "pgvector retrieval", "collection": "zip-test"}).json()
+    assert found, "archive content should be searchable"
+
+
+def test_zip_without_supported_files_is_rejected(client, auth_headers):
+    payload = make_zip({"video.mp4": b"not a document"})
+    r = client.post("/v1/knowledge/upload", headers=auth_headers,
+                    files={"file": ("media.zip", payload, "application/zip")},
+                    data={"collection": "zip-empty"})
+    assert r.status_code == 422
+    assert "No supported documents" in r.json()["detail"]

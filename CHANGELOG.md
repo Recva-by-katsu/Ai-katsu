@@ -3,6 +3,36 @@
 All notable changes to KATSU AI Autopilot. Format based on Keep a Changelog;
 versions follow Semantic Versioning.
 
+## [1.0.6] — 2026-11-17
+
+### Added
+
+- **Image input (vision).** `POST /v1/chat/completions` accepts OpenAI-style
+  content parts. The messages are converted to Ollama's `images` format for the
+  local model, and when `model` is `auto` the router switches to
+  `OLLAMA_VISION_MODEL` (default `qwen2.5vl:3b`) instead of sending images to a
+  text-only model. Remote image URLs are refused (SSRF surface); only base64
+  `data:` URLs are accepted, capped at `VISION_MAX_IMAGE_MB` (10 MB).
+- **Playground page** in the dashboard: chat with the real endpoint, attach an
+  image, pick a skill/model, see model/provider/tokens/latency, and a warning
+  with the exact `ollama pull` command when the vision model is missing.
+- **ZIP upload for the knowledge base**: archives are expanded and every
+  supported member (`.pdf .txt .docx .md .html`) is indexed as its own document
+  (max 50 files / 100 MB uncompressed, macOS metadata ignored, zip bombs
+  rejected).
+- Installer asks once about downloading the vision model and writes
+  `OLLAMA_VISION_MODEL` / `VISION_MAX_IMAGE_MB` to `.env`.
+
+### Notes / limits
+
+- **`.7z` / `.rar`** are not supported (would add a native dependency); extract
+  them and upload the files or a ZIP.
+- **Video/audio (`mp4`, `mp3`)** are not transcribed — that needs a speech
+  model (e.g. Whisper) and is a separate, much heavier workload on a 4 vCPU box.
+- Vision quality on `qwen2.5vl:3b` is good for describing scenes, reading large
+  text in images and simple questions; it is not a substitute for GPT-4o-class
+  vision.
+
 ## [1.0.5] — 2026-11-17
 
 ### Added

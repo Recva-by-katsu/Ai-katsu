@@ -181,6 +181,25 @@ highest-priority provider. Usage and estimated cost are recorded for every call.
 
 ---
 
+## Vision (images)
+
+Send OpenAI-style content parts; when `model` is `auto` the router switches to
+the configured vision model (`OLLAMA_VISION_MODEL`, default `qwen2.5vl:3b`):
+
+```bash
+curl -s https://<API_DOMAIN>/v1/chat/completions \
+  -H "Authorization: Bearer $KATSU_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model":"auto","messages":[{"role":"user","content":[
+        {"type":"text","text":"apa isi gambar ini?"},
+        {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,..."}}]}]}'
+```
+
+Rules: images must be base64 `data:` URLs (remote URLs are refused to block
+SSRF), max 10 MB each (`VISION_MAX_IMAGE_MB`), supported formats are whatever
+the vision model accepts (JPEG/PNG/WebP). Text-only requests keep using the
+default model. Pull the model once:
+`docker compose exec ollama ollama pull qwen2.5vl:3b`.
+
 ## Embeddings
 
 ### POST /embeddings
@@ -269,6 +288,11 @@ WhatsApp automatically use the enabled skill named `default` when it exists.
 ## Knowledge base (RAG)
 
 ### POST /knowledge/upload (multipart)
+
+Accepts `.pdf .txt .docx .md .markdown .html .htm` and `.zip` archives. A ZIP is
+expanded and every supported member is indexed as its own document (max 50
+files, max 100 MB uncompressed, macOS metadata ignored). `.7z`, `.rar` and
+media files (`mp4`, `mp3`) are **not** supported.
 
 ```bash
 curl -X POST https://ai-api.example.com/v1/knowledge/upload \
@@ -414,7 +438,7 @@ See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
 ```json
 {
   "status": "ok",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "uptime_seconds": 3821,
   "database": "ok",
   "ollama": "ok",

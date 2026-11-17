@@ -16,7 +16,7 @@ no GPU, no UpCloud VPS, no Telegram/WhatsApp/provider credentials.**
 ```bash
 cd backend
 python3 -m pytest tests/ -q
-# 32 passed, 1 warning
+# 37 passed, 1 warning
 ```
 
 Coverage (SQLite-backed TestClient, isolated DB per run):
@@ -39,6 +39,8 @@ Coverage (SQLite-backed TestClient, isolated DB per run):
 | Messaging | Telegram webhook `200`, WhatsApp verify `403`, opt-in creates pending link, link listing, `/admin/telegram/status` explains a missing token without calling Telegram |
 | Backup | JSON export schema/headers |
 | Skills | CRUD, duplicate-name `409`, empty prompt `400`, chat injects the skill system prompt + temperature override, unknown skill `404` |
+| Vision | OpenAI `image_url` parts → Ollama `images` (raw base64), remote URLs refused, `auto` switches to the vision model, `/v1/models` exposes it |
+| Archives | `.zip` upload indexes every supported member (2 documents, searchable), archives with no supported files → `422` |
 | Rate limiting | forwarded client IP used as the limiter key (proxy-aware) |
 
 ### 1.2 Lint

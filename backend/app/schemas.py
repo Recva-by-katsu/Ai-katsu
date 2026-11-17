@@ -67,7 +67,10 @@ class ApiKeyCreated(ApiKeyOut):
 
 class ChatMessage(BaseModel):
     role: str
-    content: str
+    # Either plain text or OpenAI-style parts, e.g.
+    # [{"type": "text", "text": "apa ini?"},
+    #  {"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}]
+    content: str | list[dict]
 
 
 class ChatCompletionRequest(BaseModel):

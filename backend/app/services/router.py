@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..models import Provider, UsageRecord
-from .providers import OllamaAdapter, OpenAICompatibleAdapter, ProviderError
+from .providers import OllamaAdapter, OpenAICompatibleAdapter, ProviderError, message_text
 
 settings = get_settings()
 
@@ -16,7 +16,7 @@ _ollama_semaphore = asyncio.Semaphore(settings.ollama_max_concurrent)
 
 
 def _is_complex(messages: list[dict]) -> bool:
-    text = " ".join(m.get("content", "") for m in messages).lower()
+    text = " ".join(message_text(m) for m in messages).lower()
     return any(k in text for k in settings.router_complex_keywords)
 
 
