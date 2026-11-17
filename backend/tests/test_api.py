@@ -256,3 +256,26 @@ def test_health_reports_the_same_version_as_the_app(client):
     r = client.get("/health")
     assert r.status_code == 200
     assert r.json()["version"] == __version__
+
+
+def test_telegram_status_explains_missing_token(client, auth_headers):
+    """The status endpoint must not call Telegram when no token is configured."""
+    # Another test may have stored a token; remove it so this case is deterministic
+    # (and so no real request to api.telegram.org is made).
+    from app.database import SessionLocal
+    from app.models import Setting
+
+    db = SessionLocal()
+    try:
+        db.query(Setting).filter(Setting.key == "telegram_bot_token").delete()
+        db.commit()
+    finally:
+        db.close()
+
+    r = client.get("/v1/admin/telegram/status", headers=auth_headers)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["token_configured"] is False
+    assert body["ok"] is False
+    assert "expected_webhook_url" in body
+    assert "token" in body["error"].lower()

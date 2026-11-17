@@ -16,7 +16,7 @@ no GPU, no UpCloud VPS, no Telegram/WhatsApp/provider credentials.**
 ```bash
 cd backend
 python3 -m pytest tests/ -q
-# 28 passed, 1 warning
+# 29 passed, 1 warning
 ```
 
 Coverage (SQLite-backed TestClient, isolated DB per run):
@@ -36,7 +36,7 @@ Coverage (SQLite-backed TestClient, isolated DB per run):
 | Research | default curated sources seeded, run listing |
 | Settings | secret masking, masked write does not overwrite |
 | Migrations | `alembic upgrade head` on an empty database creates all 15 tables |
-| Messaging | Telegram webhook `200`, WhatsApp verify `403`, opt-in creates pending link, link listing |
+| Messaging | Telegram webhook `200`, WhatsApp verify `403`, opt-in creates pending link, link listing, `/admin/telegram/status` explains a missing token without calling Telegram |
 | Backup | JSON export schema/headers |
 | Rate limiting | forwarded client IP used as the limiter key (proxy-aware) |
 

@@ -25,19 +25,32 @@ const NAV = [
   ['/backup', 'Backup'], ['/settings', 'System Settings'],
 ]
 
-function Login() {
+function Login({ onLogin }) {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
   async function submit(e) {
     e.preventDefault()
     setError('')
+    setBusy(true)
     try {
       const data = await auth.login(email, password)
       localStorage.setItem('katsu_token', data.access_token)
+      // Tell App who we are: the token alone does not re-render the layout, so
+      // without this the login form stayed on screen after a successful login.
+      try {
+        onLogin(await auth.me())
+      } catch {
+        onLogin({ email })
+      }
       navigate('/')
-    } catch (err) { setError(err.message) }
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
   }
   return (
     <div className="login-wrap">
@@ -48,7 +61,9 @@ function Login() {
           <input placeholder="Admin email" value={email} onChange={e => setEmail(e.target.value)} required />
           <input type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} required />
           {error && <div className="error">{error}</div>}
-          <button className="btn" type="submit" style={{ width: '100%' }}>Sign in</button>
+          <button className="btn" type="submit" disabled={busy} style={{ width: '100%' }}>
+            {busy ? 'Signing in…' : 'Sign in'}
+          </button>
         </form>
       </div>
     </div>
@@ -67,9 +82,13 @@ export default function App() {
   }, [])
 
   if (loading) return <div style={{ padding: 40 }}>Loading…</div>
-  if (!user) return <Routes><Route path="*" element={<Login />} /></Routes>
+  if (!user) return <Routes><Route path="*" element={<Login onLogin={setUser} />} /></Routes>
 
-  function logout() { localStorage.removeItem('katsu_token'); navigate('/login') }
+  function logout() {
+    localStorage.removeItem('katsu_token')
+    setUser(null)
+    navigate('/')
+  }
 
   return (
     <div className="layout">
