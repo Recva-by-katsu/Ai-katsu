@@ -177,6 +177,18 @@ jobs:
             test -x "$f" || { echo "::error::$f is not executable"; exit 1; }
           done
 
+      - name: Validate Caddyfile syntax (real caddy binary)
+        run: |
+          # Parse + adapt the production Caddyfile with the same image we deploy.
+          # Catches heredoc/quote/duplicate-site mistakes that would otherwise
+          # only surface as a crash-looping caddy container on the VPS.
+          docker run --rm \
+            -e API_DOMAIN=ai.example.com \
+            -e ADMIN_DOMAIN=dash.example.com \
+            -e CONTACT_EMAIL=ops@example.com \
+            -v "$PWD/deployment/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+
       - name: Compose host mounts exist and are tracked in git
         run: |
           # A host path that is missing gets created as a *directory* by Docker,

@@ -9,6 +9,14 @@ All endpoints require `Authorization: Bearer <token>` where `<token>` is either
 
 OpenAPI/Swagger UI is served at `https://<API_DOMAIN>/docs`.
 
+Human-friendly entry points (not part of the JSON API):
+
+| Path | Response |
+| --- | --- |
+| `GET /` | HTML landing page with links to the docs, health and models (`text/html`, never a file download) |
+| `GET /v1` and `GET /v1/` | `307` redirect to `/docs` |
+| `GET /health` | JSON health + version |
+
 ---
 
 ## Contents
@@ -373,7 +381,7 @@ See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
 ```json
 {
   "status": "ok",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "uptime_seconds": 3821,
   "database": "ok",
   "ollama": "ok",

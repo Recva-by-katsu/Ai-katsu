@@ -34,9 +34,21 @@ wizard_domain() {
     warn "Invalid domain format. Example: ai-admin.example.com"
   done
 
-  if [[ "$API_DOMAIN" == "$ADMIN_DOMAIN" ]]; then
-    warn "API and dashboard share a domain; the dashboard will be served at / on this domain and the API at /v1."
-  fi
+  # Caddy cannot serve two different site blocks on the same address: identical
+  # domains make the container exit and the whole stack unreachable.
+  while true; do
+    if [[ "$ADMIN_DOMAIN" == "$API_DOMAIN" ]]; then
+      warn "The API and the dashboard need separate domains — Caddy cannot serve both on one address."
+      ADMIN_DOMAIN="$(ask "Admin dashboard domain (e.g. dash-${API_DOMAIN})" "dash-${API_DOMAIN}")"
+      continue
+    fi
+    if ! valid_domain "$ADMIN_DOMAIN"; then
+      warn "Invalid domain format. Example: dash-${API_DOMAIN}"
+      ADMIN_DOMAIN="$(ask "Admin dashboard domain" "dash-${API_DOMAIN}")"
+      continue
+    fi
+    break
+  done
 
   while true; do
     CONTACT_EMAIL="$(ask "Contact email for Let's Encrypt SSL" "${CONTACT_EMAIL:-admin@${API_DOMAIN#*.}}")"

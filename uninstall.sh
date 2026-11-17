@@ -101,9 +101,12 @@ if (( PURGE )); then
   BACKUP_DIR="$(grep -E '^BACKUP_DIR=' .env 2>/dev/null | tail -n1 | cut -d= -f2-)"
   BACKUP_DIR="${BACKUP_DIR:-${PROJECT_DIR}/backups}"
   [[ "$BACKUP_DIR" == /* ]] || BACKUP_DIR="${PROJECT_DIR}/${BACKUP_DIR#./}"
-  if [[ -d "$BACKUP_DIR" ]] && [[ "$BACKUP_DIR" != "/" ]]; then
-    log "Removing backups in ${BACKUP_DIR}"
-    rm -rf "${BACKUP_DIR:?}"/* 2>/dev/null || warn "Could not clear backup directory."
+  # Only delete archives this stack created: BACKUP_DIR may be any directory
+  # (even a shared one), so a blanket `rm -rf *` could destroy unrelated data.
+  if [[ -d "$BACKUP_DIR" ]]; then
+    log "Removing KATSU backup archives in ${BACKUP_DIR}"
+    find "$BACKUP_DIR" -maxdepth 1 -type f -name 'katsu-backup-*.tar.gz' -delete 2>/dev/null \
+      || warn "Could not clear backup directory."
   fi
 
   log "Removing generated configuration"

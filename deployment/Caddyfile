@@ -24,6 +24,15 @@
 		-Server
 	}
 
+	# The bare prefix is not an endpoint; browsers go to the docs instead of
+	# receiving a body that could be downloaded as a file.
+	handle /v1 {
+		redir /docs 302
+	}
+	handle /v1/ {
+		redir /docs 302
+	}
+
 	# API + streaming (SSE) endpoints
 	handle /v1/* {
 		reverse_proxy backend:8000 {
@@ -53,8 +62,12 @@
 		reverse_proxy backend:8000
 	}
 
+	# Everything else (including `/`) is served by the backend, which returns a
+	# proper HTML landing page with an explicit `text/html` content type. A static
+	# body here would be duplicated logic and risked being served without a
+	# content type — browsers then download it instead of rendering it.
 	handle {
-		respond "KATSU AI API — see /docs" 200
+		reverse_proxy backend:8000
 	}
 }
 

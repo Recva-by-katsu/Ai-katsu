@@ -16,14 +16,14 @@ no GPU, no UpCloud VPS, no Telegram/WhatsApp/provider credentials.**
 ```bash
 cd backend
 python3 -m pytest tests/ -q
-# 25 passed, 1 warning
+# 28 passed, 1 warning
 ```
 
 Coverage (SQLite-backed TestClient, isolated DB per run):
 
 | Area | Tests |
 | --- | --- |
-| Health & root | `/health`, `/`, `/healthz` |
+| Health & root | `/health`, `/healthz`, `/` returns HTML (not a file), `/v1` + `/v1/` redirect to `/docs`, `/health` version matches `app/version.py` |
 | Auth | login success, login failure, unauthorized `401`, admin seeding |
 | Models | OpenAI-compatible `/v1/models` incl. `auto` |
 | Chat | request validation (empty/invalid messages), provider-failure path |
@@ -117,7 +117,15 @@ This was added in 1.0.2 after a real fresh-VPS install failed with exactly that
 `Is a directory` error — `*.sql` in `.gitignore` had silently excluded
 `database/init.sql`, so Docker mounted a directory instead of the script.
 
-### 1.8 CI pipeline (GitHub Actions, executed on the pull request)
+### 1.8 Caddyfile validation (CI, automated)
+
+CI runs `caddy validate` with the `caddy:2-alpine` image on
+`deployment/Caddyfile`, using dummy `API_DOMAIN`/`ADMIN_DOMAIN`/`CONTACT_EMAIL`.
+This catches heredoc, quoting and duplicate-site mistakes that would otherwise
+only appear as a crash-looping `caddy` container after deployment. Added in
+1.0.3 together with the HTML landing page for `GET /`.
+
+### 1.9 CI pipeline (GitHub Actions, executed on the pull request)
 
 All jobs pass on GitHub-hosted runners (`Ubuntu latest`, Python 3.12, Node 22):
 
@@ -134,7 +142,7 @@ All jobs pass on GitHub-hosted runners (`Ubuntu latest`, Python 3.12, Node 22):
 
 Run logs: `Actions` tab on the pull request.
 
-### 1.9 Security checks executed
+### 1.10 Security checks executed
 
 * Unauthenticated `/v1/models` → `401`.
 * Research source `http://169.254.169.254/latest/meta-data/` → `400`.

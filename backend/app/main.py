@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -16,6 +16,7 @@ from .database import SessionLocal, init_db
 from .models import ResearchSource, User
 from .routers import admin, auth, chat, health, knowledge, memory, telegram, whatsapp
 from .security import hash_password
+from .version import __version__
 
 settings = get_settings()
 logging.basicConfig(level=logging.INFO)
@@ -90,13 +91,15 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title=settings.app_name, version="1.0.2", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    # Bearer-token clients do not need credits; "*" + credentials is invalid CORS
+    # and made browsers silently drop responses in some cases.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -122,9 +125,65 @@ app.include_router(telegram.router, prefix=prefix)
 app.include_router(whatsapp.router, prefix=prefix)
 
 
-@app.get("/")
+LANDING_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{name}</title>
+<style>
+  :root {{ color-scheme: dark; }}
+  body {{ margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: #0b0d12; color: #e6e8ee;
+    font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }}
+  main {{ max-width: 640px; padding: 32px; }}
+  h1 {{ font-size: 1.5rem; margin: 0 0 4px; }}
+  p {{ color: #9aa3b2; margin: 0 0 24px; }}
+  ul {{ list-style: none; padding: 0; margin: 0; }}
+  li {{ border: 1px solid #1e2330; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px;
+    display: flex; justify-content: space-between; gap: 16px; background: #11141c; }}
+  a {{ color: #6ea8fe; text-decoration: none; }}
+  code {{ color: #8ee2a6; }}
+</style>
+</head>
+<body>
+<main>
+  <h1>{name}</h1>
+  <p>Self-hosted, OpenAI-compatible API. Version <code>{version}</code>.</p>
+  <ul>
+    <li><span>Interactive API documentation</span><a href="/docs">/docs</a></li>
+    <li><span>Health &amp; version</span><a href="/health">/health</a></li>
+    <li><span>OpenAPI schema</span><a href="/openapi.json">/openapi.json</a></li>
+    <li><span>Chat completions</span><code>POST /v1/chat/completions</code></li>
+    <li><span>Models</span><code>GET /v1/models</code></li>
+  </ul>
+  <p style="margin-top:24px">Authenticate with <code>Authorization: Bearer sk-katsu-…</code>.
+  The admin dashboard is served on its own domain.</p>
+</main>
+</body>
+</html>
+"""
+
+
+@app.get("/", include_in_schema=False)
 def root():
-    return {"service": settings.app_name, "version": "1.0.0", "docs": "/docs", "health": "/health"}
+    """Human-friendly landing page.
+
+    Returns HTML with an explicit content type: serving JSON or a bare text body
+    here made some browsers download the response as a file instead of showing
+    it, which looked like the API was broken.
+    """
+    return HTMLResponse(
+        LANDING_PAGE.format(name=settings.app_name, version=__version__),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/v1", include_in_schema=False)
+@app.get("/v1/", include_in_schema=False)
+def api_root():
+    """The bare API prefix is not an endpoint — send browsers to the docs."""
+    return RedirectResponse(url="/docs", status_code=307)
 
 
 @app.get("/healthz")

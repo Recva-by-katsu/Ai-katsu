@@ -38,9 +38,12 @@ cf_upsert_a_record() {
   record_id="$(curl -fsS --max-time 15 -H "Authorization: Bearer ${token}" \
     "${CF_API}/zones/${zone_id}/dns_records?type=A&name=${fqdn}" 2>/dev/null | jq -r '.result[0].id // empty')"
 
+  # DNS-only (grey cloud) by default: proxying the API domain requires the
+  # operator to configure Cloudflare SSL mode explicitly, and the orange cloud
+  # can break Caddy's HTTP-01 challenge and streaming responses.
   local body
   body="$(jq -nc --arg name "$fqdn" --arg content "$ip" \
-    '{type:"A", name:$name, content:$content, ttl:300, proxied:true}')"
+    '{type:"A", name:$name, content:$content, ttl:300, proxied:false}')"
 
   if [[ -n "$record_id" ]]; then
     resp="$(curl -fsS --max-time 15 -X PUT -H "Authorization: Bearer ${token}" -H "Content-Type: application/json" \

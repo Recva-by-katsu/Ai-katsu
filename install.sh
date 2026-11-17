@@ -129,6 +129,20 @@ wizard_learning
 wizard_integrations
 wizard_backup
 
+# A stack with no inference backend cannot answer /chat/completions at all.
+if [[ "$ENABLE_LOCAL" != "true" && "$ENABLE_EXTERNAL" != "true" ]]; then
+  warn "No inference backend enabled — /chat/completions will return an error until you add a provider."
+  if [[ "${NON_INTERACTIVE}" != "1" ]] && ask_yn "Enable local AI now (recommended)?" "y"; then
+    ENABLE_LOCAL="true"
+    OLLAMA_DEFAULT_MODEL="${OLLAMA_DEFAULT_MODEL:-qwen2.5:1.5b}"
+  fi
+fi
+# "external" routing without any external provider would fail every request.
+if [[ "$ROUTER_DEFAULT" == "external" && "$ENABLE_EXTERNAL" != "true" ]]; then
+  warn "Routing policy 'external' needs external providers; using 'hybrid' instead."
+  ROUTER_DEFAULT="hybrid"
+fi
+
 # .env is a simple KEY=VALUE file: reject values that would break parsing.
 if [[ "${KATSU_ADMIN_PASSWORD}" =~ [[:space:]\"\'\\] ]]; then
   die "Admin password must not contain spaces, quotes or backslashes. Re-run with a different password."
@@ -136,6 +150,11 @@ fi
 for v in "$API_DOMAIN" "$ADMIN_DOMAIN" "$CONTACT_EMAIL"; do
   [[ -n "$v" ]] || die "Domain configuration is incomplete."
 done
+# Two Caddy site blocks cannot share one address: caddy would refuse to start and
+# the whole stack would be unreachable. Fail early with a clear message.
+if [[ "$API_DOMAIN" == "$ADMIN_DOMAIN" ]]; then
+  die "API_DOMAIN and ADMIN_DOMAIN must be different domains (got '${API_DOMAIN}' twice). Use e.g. dash-${API_DOMAIN} for the dashboard."
+fi
 for v in "$BACKUP_DIR" "$BACKUP_REMOTE"; do
   if [[ "$v" =~ [[:space:]] ]]; then
     die "Backup paths must not contain spaces (got: ${v}). Re-run with a simpler path."

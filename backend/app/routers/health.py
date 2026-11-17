@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..database import get_db
 from ..services.providers import OllamaAdapter
+from ..version import __version__
 
 settings = get_settings()
 router = APIRouter(tags=["health"])
@@ -30,7 +31,7 @@ async def health(db: Session = Depends(get_db)):
     disk = shutil.disk_usage("/")
     return {
         "status": "ok" if db_ok else "degraded",
-        "version": "1.0.2",
+        "version": __version__,
         "uptime_seconds": int(time.time() - _start),
         "database": "ok" if db_ok else "error",
         "ollama": "ok" if ollama_ok else "unavailable",
