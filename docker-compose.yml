@@ -65,11 +65,15 @@ services:
       - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     expose:
       - "5432"
+    # PostgreSQL uses shared memory for parallel query workers; the Docker
+    # default of 64 MB is tight enough to fail startup on some hosts.
+    shm_size: 256mb
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U katsu"]
+      test: ["CMD-SHELL", "pg_isready -U katsu -d katsu"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 60s
     deploy:
       resources:
         limits:
