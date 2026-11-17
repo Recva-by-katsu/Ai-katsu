@@ -43,6 +43,7 @@ HTTPS with Caddy and prints your API URL, dashboard URL and initial API key.
 | **OpenAI-compatible API** | `POST /v1/chat/completions` (stream + non-stream), `GET /v1/models`, `POST /v1/embeddings`, `GET /v1/usage`, `GET /v1/health` |
 | **Persistent memory** | Per-user facts, preferences, project context, summaries; semantic search, export, expiry, retention limits |
 | **RAG knowledge base** | PDF / TXT / DOCX / MD / HTML ingestion, chunking, embeddings, tenant-isolated vector search with citations |
+| **Skills** | Named system prompts (per-user or global) attachable per request with `"skill": "name"`; managed from Dashboard → Skills, also used by Telegram/WhatsApp via the `default` skill |
 | **Autonomous research** | RSS/docs/news sources, SSRF-safe fetching, prompt-injection sanitising, dedupe, approval-gated indexing — **never** touches model weights |
 | **Fine-tuning workflow** | JSONL dataset import/validation/export, LoRA/QLoRA job configs, external GPU handoff, artifact registry |
 | **Multi-user auth** | Super admin / admin / user roles, hashed API keys (`sk-katsu-…`), rotation, expiry, daily/monthly quotas, audit log |
@@ -186,7 +187,7 @@ Read the full threat model and hardening guide: **[SECURITY.md](SECURITY.md)**.
 
 ## Testing status
 
-- **Executed:** 29 backend API tests (`pytest`, also re-run with the pinned
+- **Executed:** 32 backend API tests (`pytest`, also re-run with the pinned
   dependency set on Python 3.12 in CI), dashboard production build, live HTTP
   smoke of the API, Alembic baseline on an empty database, shell syntax checks.
 - **Executed in CI:** both Docker images build, the backend container boots and

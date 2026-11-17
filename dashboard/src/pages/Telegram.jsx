@@ -42,6 +42,26 @@ export default function Telegram() {
     } catch (e) { setMsg(e.message) } finally { setBusy('') }
   }
 
+  async function setupAll() {
+    setBusy('setup')
+    setMsg('')
+    try {
+      if (token.trim()) {
+        await api('/v1/admin/settings', {
+          method: 'PUT', body: JSON.stringify({ key: 'telegram_bot_token', value: token.trim() }),
+        })
+        setToken('')
+      }
+      const url = webhookUrl || status?.expected_webhook_url
+      const r = await api('/v1/admin/telegram/set-webhook', {
+        method: 'POST', body: JSON.stringify({ url }),
+      })
+      if (!r.ok) throw new Error(r.error || r.response || 'Webhook registration failed')
+      setMsg('Setup complete: token saved and webhook registered. Send /start to the bot.')
+      await load()
+    } catch (e) { setMsg(`Setup failed: ${e.message}`) } finally { setBusy('') }
+  }
+
   async function setHook() {
     setBusy('hook')
     try {
@@ -72,6 +92,19 @@ export default function Telegram() {
     <div>
       <h2>Telegram</h2>
       {msg && <div className="card">{msg}</div>}
+
+      <div className="card">
+        <div className="card-head">
+          <h3>Setup</h3>
+          <button className="btn" onClick={setupAll} disabled={busy === 'setup' || (!status?.token_configured && !token.trim())}>
+            {busy === 'setup' ? 'Setting up…' : 'Set up everything (1 click)'}
+          </button>
+        </div>
+        <p className="label">
+          Saves the token, registers the webhook and verifies it — no SSH needed. Steps 1–3 below
+          stay available if you prefer to go one by one.
+        </p>
+      </div>
 
       <div className="card">
         <h3>Status</h3>

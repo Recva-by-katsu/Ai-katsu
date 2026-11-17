@@ -70,6 +70,20 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request,
             messages = [{"role": "system",
                          "content": "Use the following retrieved knowledge. Cite sources as [n]. If unsure, say so.\n\n" + ctx}] + messages
 
+    # A skill is a named system prompt (+ optional temperature) owned by a user.
+    temperature = payload.temperature
+    if payload.skill:
+        from .skills import resolve_skill
+
+        skill = resolve_skill(db, user, payload.skill)
+        if not skill:
+            raise HTTPException(status_code=404, detail=f"Unknown skill '{payload.skill}'")
+        if not skill.is_enabled:
+            raise HTTPException(status_code=400, detail=f"Skill '{skill.name}' is disabled")
+        messages = [{"role": "system", "content": skill.system_prompt}] + messages
+        if skill.temperature is not None:
+            temperature = skill.temperature
+
     allowed = list(api_key.allowed_providers or []) if api_key else []
 
     if payload.stream:
@@ -79,7 +93,7 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request,
             yield f"data: {json.dumps({'id': cid, 'object': 'chat.completion.chunk', 'created': created, 'model': payload.model, 'choices': [{'index': 0, 'delta': {'role': 'assistant'}, 'finish_reason': None}]})}\n\n"
             try:
                 async for token_text in route_chat_stream(db, messages, model=payload.model,
-                                                          temperature=payload.temperature, allowed_providers=allowed):
+                                                          temperature=temperature, allowed_providers=allowed):
                     yield f"data: {json.dumps({'id': cid, 'object': 'chat.completion.chunk', 'created': created, 'model': payload.model, 'choices': [{'index': 0, 'delta': {'content': token_text}, 'finish_reason': None}]})}\n\n"
             except Exception as e:  # noqa: BLE001
                 yield f"data: {json.dumps({'error': {'message': str(e), 'type': 'provider_error'}})}\n\n"
@@ -90,7 +104,7 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request,
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     try:
-        result = await route_chat(db, messages, model=payload.model, temperature=payload.temperature,
+        result = await route_chat(db, messages, model=payload.model, temperature=temperature,
                                   max_tokens=payload.max_tokens, allowed_providers=allowed,
                                   user_id=user.id, api_key_id=api_key.id if api_key else None)
     except ProviderError as e:

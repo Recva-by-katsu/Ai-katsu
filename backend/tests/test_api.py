@@ -279,3 +279,75 @@ def test_telegram_status_explains_missing_token(client, auth_headers):
     assert body["ok"] is False
     assert "expected_webhook_url" in body
     assert "token" in body["error"].lower()
+
+
+# --------------------------------------------------------------------------- #
+# Skills (named system prompts)
+# --------------------------------------------------------------------------- #
+def test_skill_crud_and_validation(client, auth_headers):
+    payload = {
+        "name": "support-id",
+        "description": "Balas ramah dalam Bahasa Indonesia",
+        "system_prompt": "Kamu adalah agen dukungan Katsu AI. Jawab singkat dan ramah.",
+        "temperature": 0.2,
+    }
+    r = client.post("/v1/skills", json=payload, headers=auth_headers)
+    assert r.status_code == 201, r.text
+    skill = r.json()
+    assert skill["name"] == "support-id"
+    assert skill["is_enabled"] is True
+
+    # duplicate name is rejected
+    dup = client.post("/v1/skills", json=payload, headers=auth_headers)
+    assert dup.status_code == 409
+
+    # empty prompt is rejected
+    bad = client.post("/v1/skills", json={"name": "empty", "system_prompt": "   "}, headers=auth_headers)
+    assert bad.status_code == 400
+
+    listed = client.get("/v1/skills", headers=auth_headers).json()
+    assert any(s["id"] == skill["id"] for s in listed)
+
+    upd = client.patch(f"/v1/skills/{skill['id']}", json={"is_enabled": False}, headers=auth_headers)
+    assert upd.status_code == 200 and upd.json()["is_enabled"] is False
+
+    assert client.delete(f"/v1/skills/{skill['id']}", headers=auth_headers).status_code == 204
+    assert all(s["id"] != skill["id"] for s in client.get("/v1/skills", headers=auth_headers).json())
+
+
+def test_chat_applies_skill_system_prompt(client, auth_headers, monkeypatch):
+    created = client.post("/v1/skills", json={
+        "name": "formal-en",
+        "system_prompt": "You are Katsu AI. Answer in one short sentence.",
+        "temperature": 0.1,
+    }, headers=auth_headers)
+    assert created.status_code == 201, created.text
+
+    captured: dict = {}
+
+    async def fake_route_chat(db, messages, **kwargs):
+        captured["messages"] = messages
+        captured["temperature"] = kwargs.get("temperature")
+        return {"content": "ok", "model": "fake", "provider": "fake",
+                "prompt_tokens": 3, "completion_tokens": 1}
+
+    monkeypatch.setattr("app.routers.chat.route_chat", fake_route_chat)
+
+    r = client.post("/v1/chat/completions", json={
+        "model": "auto", "skill": "formal-en",
+        "messages": [{"role": "user", "content": "hi"}],
+    }, headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert captured["messages"][0]["role"] == "system"
+    assert captured["messages"][0]["content"].startswith("You are Katsu AI.")
+    assert captured["messages"][-1] == {"role": "user", "content": "hi"}
+    assert captured["temperature"] == 0.1
+
+
+def test_chat_rejects_unknown_skill(client, auth_headers):
+    r = client.post("/v1/chat/completions", json={
+        "model": "auto", "skill": "does-not-exist",
+        "messages": [{"role": "user", "content": "hi"}],
+    }, headers=auth_headers)
+    assert r.status_code == 404
+    assert "skill" in r.json()["detail"].lower()

@@ -126,3 +126,10 @@ Every page performs real API calls — there are no mock controls.
 * Postgres + Redis are constrained with explicit CPU/memory limits and the cache
   uses an LRU policy.
 * CPU-only: no CUDA base images, no GPU drivers, no model sharding.
+
+## Skills (v1.0.5)
+
+`skills` stores a named system prompt `(name, system_prompt, temperature, user_id, is_enabled)`.
+`user_id` NULL marks a global skill. `POST /v1/chat/completions` resolves the
+requested skill and prepends its prompt as a `system` message before RAG
+context; Telegram/WhatsApp fall back to the skill named `default`.

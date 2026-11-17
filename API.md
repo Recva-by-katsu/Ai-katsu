@@ -233,6 +233,39 @@ per user — no cross-tenant reads.
 
 ---
 
+## Skills (reusable system prompts)
+
+A skill is a named system prompt with an optional temperature override. Attach
+it to any chat request with `"skill": "<name or id>"`; the prompt is prepended
+as a `system` message (before any RAG context) and its temperature wins over the
+request value when set. Global skills (`user_id` NULL, admin-created) are shared
+with every tenant.
+
+### GET /skills
+List the caller's skills plus global ones.
+
+### POST /skills
+```json
+{"name": "katsu-assistant", "description": "Asisten umum",
+ "system_prompt": "Kamu adalah Katsu AI…", "temperature": 0.4, "is_global": false}
+```
+`409` when the name already exists, `400` when name/prompt is empty or the prompt
+exceeds 8000 characters, `403` when a non-admin tries `is_global: true`.
+
+### PATCH /skills/{id} · DELETE /skills/{id}
+Update fields (`name`, `description`, `system_prompt`, `temperature`,
+`is_enabled`) or delete. Tenants can only touch their own skills; admins can
+manage all of them.
+
+### Using a skill
+```bash
+curl -s https://<API_DOMAIN>/v1/chat/completions \
+  -H "Authorization: Bearer $KATSU_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model":"auto","skill":"katsu-assistant","messages":[{"role":"user","content":"Halo"}]}'
+```
+`404` for an unknown skill, `400` when the skill is disabled. Telegram and
+WhatsApp automatically use the enabled skill named `default` when it exists.
+
 ## Knowledge base (RAG)
 
 ### POST /knowledge/upload (multipart)
@@ -381,7 +414,7 @@ See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
 ```json
 {
   "status": "ok",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "uptime_seconds": 3821,
   "database": "ok",
   "ollama": "ok",

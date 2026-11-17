@@ -3,6 +3,40 @@
 All notable changes to KATSU AI Autopilot. Format based on Keep a Changelog;
 versions follow Semantic Versioning.
 
+## [1.0.5] — 2026-11-17
+
+### Added
+
+- **Skills** — reusable behaviour presets: a named system prompt plus an
+  optional temperature override, attachable to any request with
+  `{"model":"auto","skill":"katsu-assistant"}`. Tenants manage their own skills;
+  admins can publish global ones. New endpoints `GET/POST /v1/skills`,
+  `PATCH/DELETE /v1/skills/{id}`; the prompt is injected as a `system` message
+  before any RAG context, and Telegram/WhatsApp use the skill named `default`.
+  Dashboard → **Skills** ships create/edit/delete, enable toggles and three
+  starter templates.
+- Alembic revision `c7a1f2d3e4b5` creates the `skills` table (the app also
+  creates it on boot via `create_all`).
+
+### Changed
+
+- **Admin dashboard rebuilt** for clarity and density: grouped sidebar
+  (Overview / AI / Knowledge / Access / Integrations / System), sticky top bar
+  with the signed-in user, mobile drawer, a proper dark design system
+  (tokens, tiles, badges, tables, empty states, skeletons, focus rings) and a
+  redesigned login screen. The Overview page now shows requests, tokens, cost,
+  local model state, system health, active API keys, skill count, quick actions
+  and the latest requests.
+- **Telegram setup from the dashboard**: a single "Set up everything" action
+  saves the token, registers the webhook and re-checks the status — no SSH.
+- Product name unified to **Katsu AI** in the UI, browser title and favicon.
+
+### Fixed
+
+- Dashboard: the top bar breadcrumb did not update on navigation.
+- Skills with a duplicate name are rejected instead of silently shadowing each
+  other.
+
 ## [1.0.4] — 2026-11-17
 
 ### Fixed

@@ -14,7 +14,7 @@ from slowapi.util import get_remote_address
 from .config import get_settings
 from .database import SessionLocal, init_db
 from .models import ResearchSource, User
-from .routers import admin, auth, chat, health, knowledge, memory, telegram, whatsapp
+from .routers import admin, auth, chat, health, knowledge, memory, skills, telegram, whatsapp
 from .security import hash_password
 from .version import __version__
 
@@ -120,6 +120,7 @@ app.include_router(auth.router, prefix=prefix)
 app.include_router(chat.router, prefix=prefix)
 app.include_router(memory.router, prefix=prefix)
 app.include_router(knowledge.router, prefix=prefix)
+app.include_router(skills.router, prefix=prefix)
 app.include_router(admin.router, prefix=prefix)
 app.include_router(telegram.router, prefix=prefix)
 app.include_router(whatsapp.router, prefix=prefix)
