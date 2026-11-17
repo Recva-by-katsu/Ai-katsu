@@ -159,3 +159,6 @@ sudo bash uninstall.sh --purge    # volumes, backups, .env (two confirmations)
 | Research adds nothing | `GET /v1/admin/research/runs` for errors; check source URLs; approval gate |
 | Duplicate knowledge | fingerprints dedupe per owner — delete the old document first |
 | Certs not issued | DNS, ports 80/443, Cloudflare proxy mode |
+| `db` unhealthy / install aborts | `docker compose ps -a`; `docker compose logs --tail=100 db`. If the log ends with `could not read from input file: Is a directory`, `./database/init.sql` was a *directory* on the host (created by Docker because the file was missing): `rm -rf database && sudo bash install.sh` recreates it. Fixed for good in 1.0.2. |
+| `type "vector" does not exist` | `docker compose exec -T db psql -U katsu -d katsu -c 'CREATE EXTENSION IF NOT EXISTS vector;'` |
+| Running out of DB connections | raise `max_connections` or lower the SQLAlchemy pool size in `.env` |

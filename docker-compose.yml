@@ -62,7 +62,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-katsu}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      # Mount the whole directory rather than the single file: if the host path
+      # of a file bind-mount is missing, Docker silently creates a *directory*
+      # there and initdb aborts with "could not read from input file: Is a
+      # directory". A directory mount simply yields no init scripts instead.
+      - ./database:/docker-entrypoint-initdb.d:ro
     expose:
       - "5432"
     # PostgreSQL uses shared memory for parallel query workers; the Docker

@@ -243,7 +243,30 @@ dump_startup_diagnostics() {
     "$(basename "$PROJECT_DIR" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
 }
 
+ensure_database_bootstrap() {
+  # A missing ./database/init.sql used to make Docker create a *directory* at
+  # the bind-mount path, which aborted initdb ("Is a directory") and left the
+  # db container unhealthy. Self-heal instead of failing.
+  local dir="$PROJECT_DIR/database" file="$PROJECT_DIR/database/init.sql"
+  # If the script was missing on an earlier run, Docker created a directory at
+  # this path; remove it so PostgreSQL can read a real file again.
+  if [[ -d "$file" ]]; then
+    warn "database/init.sql is a leftover directory — removing it."
+    rm -rf "$file"
+  fi
+  mkdir -p "$dir"
+  if [[ ! -f "$file" ]]; then
+    warn "database/init.sql was missing — recreating the pgvector bootstrap script."
+    cat >"$file" <<'SQL'
+-- KATSU AI Autopilot — PostgreSQL bootstrap script (auto-generated)
+-- Idempotent: safe on a fresh volume and on an existing database.
+CREATE EXTENSION IF NOT EXISTS vector;
+SQL
+  fi
+}
+
 step "Starting database and cache"
+ensure_database_bootstrap
 if ! docker compose --env-file "$ENV_FILE" up -d db redis; then
   dump_startup_diagnostics
   die "Database/cache failed to start."

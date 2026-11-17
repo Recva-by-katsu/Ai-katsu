@@ -12,6 +12,10 @@ backups/
 data/
 *.sql
 *.sql.gz
+# ...but the PostgreSQL bootstrap script must stay versioned, otherwise a fresh
+# clone has no ./database/init.sql and Docker turns the bind-mount path into a
+# directory, breaking initdb ("could not read from input file: Is a directory").
+!database/init.sql
 *.tar.gz
 test_katsu.db
 *.db

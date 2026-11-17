@@ -101,7 +101,23 @@ Started `uvicorn app.main:app` with seeded admin and exercised the API over HTTP
 This proves the API surface, auth, persistence, embedding and retrieval paths work
 end-to-end without Docker. It does **not** prove inference.
 
-### 1.7 CI pipeline (GitHub Actions, executed on the pull request)
+### 1.7 Compose mount integrity (CI, automated)
+
+`docker-compose.yml` bind-mounts host paths (`./database`, `./deployment/Caddyfile`)
+into containers. When such a path is missing, Docker creates a *directory* at
+that location and the container fails (`could not read from input file: Is a
+directory` for PostgreSQL). A path hidden by `.gitignore` never reaches a fresh
+clone at all. CI therefore fails the build when:
+
+- a `./…` path mounted by compose does not exist on disk, or
+- it exists but is not tracked by git, or
+- `database/init.sql` is missing, untracked, or does not enable pgvector.
+
+This was added in 1.0.2 after a real fresh-VPS install failed with exactly that
+`Is a directory` error — `*.sql` in `.gitignore` had silently excluded
+`database/init.sql`, so Docker mounted a directory instead of the script.
+
+### 1.8 CI pipeline (GitHub Actions, executed on the pull request)
 
 All jobs pass on GitHub-hosted runners (`Ubuntu latest`, Python 3.12, Node 22):
 
@@ -118,7 +134,7 @@ All jobs pass on GitHub-hosted runners (`Ubuntu latest`, Python 3.12, Node 22):
 
 Run logs: `Actions` tab on the pull request.
 
-### 1.8 Security checks executed
+### 1.9 Security checks executed
 
 * Unauthenticated `/v1/models` → `401`.
 * Research source `http://169.254.169.254/latest/meta-data/` → `400`.

@@ -1,0 +1,14 @@
+-- KATSU AI Autopilot — PostgreSQL bootstrap script
+--
+-- The official PostgreSQL entrypoint executes every *.sql file found in
+-- /docker-entrypoint-initdb.d exactly once, when the data volume is first
+-- initialised. Every statement here is idempotent, so it is also safe to run
+-- manually against an existing database:
+--
+--   docker compose exec -T db psql -U katsu -d katsu < database/init.sql
+--
+-- pgvector provides the `vector` column type used for retrieval (RAG).
+-- The backend also runs `CREATE EXTENSION IF NOT EXISTS vector` on startup
+-- (see backend/app/database.py), so this script is a safety net rather than a
+-- hard requirement.
+CREATE EXTENSION IF NOT EXISTS vector;

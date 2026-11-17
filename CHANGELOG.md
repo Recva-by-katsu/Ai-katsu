@@ -3,6 +3,37 @@
 All notable changes to KATSU AI Autopilot. Format based on Keep a Changelog;
 versions follow Semantic Versioning.
 
+## [1.0.2] — 2026-11-17
+
+### Fixed
+
+- **Fresh install aborted at the database step** with
+  `container ai-katsu-db-1 is unhealthy`, then `dependency failed to start`.
+  Root cause: `*.sql` in `.gitignore` excluded `database/init.sql`, so a fresh
+  clone had no such file. Docker silently created a **directory** at the
+  bind-mount path, and PostgreSQL's entrypoint failed with
+  `psql: …/init.sql: error: could not read from input file: Is a directory`,
+  killing the container before the healthcheck could pass. The database then
+  restarted with the data directory already initialised, which is why
+  `docker compose ps` later showed it "healthy" while the install had already
+  been declared failed.
+  - `database/init.sql` is now tracked (explicit `!database/init.sql`
+    exception in `.gitignore`) and idempotently enables pgvector.
+  - `docker-compose.yml` mounts the `./database` **directory** instead of a
+    single file, so a missing script can no longer be turned into a directory.
+  - `install.sh` recreates `database/init.sql` if it is ever missing before
+    starting the database.
+  - CI now fails when a host path mounted by compose is missing or untracked,
+    and verifies `database/init.sql` exists and enables pgvector.
+
+### Notes
+
+- Existing installations are unaffected: the backend also runs
+  `CREATE EXTENSION IF NOT EXISTS vector` on startup
+  (`backend/app/database.py`). Only volumes initialised while the bug was
+  present may lack the extension — fix with
+  `docker compose exec -T db psql -U katsu -d katsu -c 'CREATE EXTENSION IF NOT EXISTS vector;'`.
+
 ## [1.0.1] — 2026-11-16
 
 ### Fixed
