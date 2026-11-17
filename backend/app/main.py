@@ -6,11 +6,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.openapi.utils import get_openapi
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
+from .agent_docs import PUBLIC_PATHS, build_llms_txt, build_meta
 from .config import get_settings
 from .database import SessionLocal, init_db
 from .models import ResearchSource, User
@@ -114,7 +116,86 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan)
+API_DESCRIPTION = """
+Self-hosted, OpenAI-compatible AI platform. Everything under `/v1` is
+authenticated with `Authorization: Bearer <token>`:
+
+* **API key** — `sk-katsu-…`, created in the dashboard (API keys → Create).
+  Use this for scripts, bots and integrations.
+* **JWT** — from `POST /v1/auth/login`, used by the web UI.
+
+**Try it out:** click **Authorize** (top right), paste your key, then use
+*Try it out* on any endpoint below.
+
+Machine-readable guides: [`/llms.txt`](/llms.txt) for AI agents,
+[`/openapi.json`](/openapi.json) for code generation, [`/v1/meta`](/v1/meta)
+for capabilities as JSON.
+"""
+
+app = FastAPI(
+    title=settings.app_name,
+    version=__version__,
+    description=API_DESCRIPTION,
+    lifespan=lifespan,
+    openapi_tags=[
+        {"name": "chat", "description": "OpenAI-compatible chat + vision."},
+        {"name": "builds", "description": "AI builder: prompt → project → ZIP."},
+        {"name": "sandbox", "description": "Admin console for the isolated runner."},
+        {"name": "skills", "description": "Reusable system prompts."},
+        {"name": "knowledge", "description": "RAG documents and search."},
+        {"name": "memory", "description": "Per-user persistent facts."},
+        {"name": "auth", "description": "Login, users, API keys."},
+        {"name": "admin", "description": "Providers, models, settings, backup."},
+        {"name": "telegram", "description": "Telegram webhook and bot setup."},
+        {"name": "whatsapp", "description": "WhatsApp Cloud API webhook."},
+    ],
+)
+
+
+def _public_base(request: Request) -> str:
+    """Public scheme://host, honouring the reverse proxy that fronts us."""
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    return f"{proto}://{host}".rstrip("/")
+
+
+def custom_openapi():
+    """Inject the bearer scheme so /docs can actually authorise requests.
+
+    FastAPI only renders the **Authorize** button when a security scheme is
+    declared in the schema. Auth here is parsed from the raw header, so without
+    this the docs were read-only — no place to paste a key.
+    """
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+        tags=app.openapi_tags,
+    )
+    schemes = schema.setdefault("components", {}).setdefault("securitySchemes", {})
+    schemes["HTTPBearer"] = {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT or sk-katsu API key",
+        "description": (
+            "Paste an API key (`sk-katsu-…`, Dashboard → API keys) or a JWT from "
+            "`POST /v1/auth/login`. Sent as `Authorization: Bearer <token>`."
+        ),
+    }
+    for path, operations in schema.get("paths", {}).items():
+        if path in PUBLIC_PATHS:
+            continue
+        for method, operation in operations.items():
+            if method.lower() in {"get", "post", "put", "patch", "delete"}:
+                operation.setdefault("security", [{"HTTPBearer": []}])
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = custom_openapi
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(
@@ -180,6 +261,8 @@ LANDING_PAGE = """<!doctype html>
     <li><span>Interactive API documentation</span><a href="/docs">/docs</a></li>
     <li><span>Health &amp; version</span><a href="/health">/health</a></li>
     <li><span>OpenAPI schema</span><a href="/openapi.json">/openapi.json</a></li>
+    <li><span>Guide for AI agents</span><a href="/llms.txt">/llms.txt</a></li>
+    <li><span>Capabilities (JSON)</span><a href="/v1/meta">/v1/meta</a></li>
     <li><span>Chat completions</span><code>POST /v1/chat/completions</code></li>
     <li><span>Models</span><code>GET /v1/models</code></li>
   </ul>
@@ -203,6 +286,22 @@ def root():
         LANDING_PAGE.format(name=settings.app_name, version=__version__),
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.get("/llms.txt", include_in_schema=False, response_class=PlainTextResponse)
+def llms_txt(request: Request):
+    """Guide for AI agents: auth, endpoints, shapes, errors, limits."""
+    return PlainTextResponse(
+        build_llms_txt(app, _public_base(request)),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/v1/meta", tags=["auth"], summary="Capabilities and endpoint index (no auth)")
+def meta(request: Request):
+    data = build_meta(app, __version__)
+    data["base_url"] = _public_base(request)
+    return data
 
 
 @app.get("/v1", include_in_schema=False)

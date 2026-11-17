@@ -9,6 +9,41 @@ All endpoints require `Authorization: Bearer <token>` where `<token>` is either
 
 OpenAPI/Swagger UI is served at `https://<API_DOMAIN>/docs`.
 
+### Trying calls from the browser (the Authorize button)
+
+`/docs` declares an HTTP bearer scheme, so Swagger UI shows an **Authorize**
+button at the top right:
+
+1. Dashboard → **API keys** → *Create* → copy the `sk-katsu-…` value once.
+2. Open `https://<API_DOMAIN>/docs`, click **Authorize**, paste the key
+   (without the word `Bearer`), click **Authorize** again.
+3. Expand any endpoint → **Try it out** → **Execute**. The `Authorization`
+   header is added for you; every later request on the page keeps it.
+
+A JWT from `/auth/login` works in the same box if you prefer. The key is kept
+in the browser tab only — nobody else sees it.
+
+### Entry points for AI agents
+
+A coding assistant cannot paste a key into a chat, so the API publishes
+machine-readable descriptions it can read *before* it writes code:
+
+| Path | What it contains |
+| --- | --- |
+| `GET /llms.txt` | Plain-text guide: auth, core flow, exact endpoints (generated from the live schema), status machine, errors, limits, the rules about secrets |
+| `GET /openapi.json` | OpenAPI 3.1 with `components.securitySchemes.HTTPBearer` and per-operation `security`, so generated clients are correct |
+| `GET /v1/meta` | JSON: version, auth schemes, `capabilities[]`, `docs{}` links, `limits{}`, `endpoints[]` with `auth: true/false` |
+
+`docs/AGENT_API.md` in this repository is the long form (full request *and*
+response bodies, streaming, vision, builds, errors, limits, and a Telegram bot
+that keeps the key on the server). `scripts/katsu_client.py` is a stdlib
+reference client an agent can copy.
+
+> Never put an API key in a prompt or a chat log. Generate code that reads
+> `KATSU_API_KEY` from the environment and run it where the key already lives.
+> If a key was pasted into a chat, revoke it (Dashboard → API keys → *Revoke*)
+> and create a new one.
+
 Human-friendly entry points (not part of the JSON API):
 
 | Path | Response |
@@ -16,6 +51,8 @@ Human-friendly entry points (not part of the JSON API):
 | `GET /` | HTML landing page with links to the docs, health and models (`text/html`, never a file download) |
 | `GET /v1` and `GET /v1/` | `307` redirect to `/docs` |
 | `GET /health` | JSON health + version |
+| `GET /llms.txt` | Plain-text agent guide (`text/plain`, `Cache-Control: no-store`) |
+| `GET /v1/meta` | Capabilities + endpoint index (public JSON) |
 
 ---
 
@@ -611,7 +648,7 @@ outbound internet (needed to install packages), so vet what you install. See
 ```json
 {
   "status": "ok",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "uptime_seconds": 3821,
   "database": "ok",
   "ollama": "ok",
