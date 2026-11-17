@@ -303,3 +303,26 @@ class SandboxCommand(Base):
     stderr = Column(Text, default="")
     duration_ms = Column(Integer, default=0)
     created_at = Column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class Build(Base):
+    """One AI build request: plan, executed steps, and the delivered ZIP."""
+    __tablename__ = "builds"
+
+    id = Column(String(36), primary_key=True, default=_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    prompt = Column(Text, nullable=False)
+    kind = Column(String(20), default="auto", nullable=False)  # auto | website | video | script
+    title = Column(String(200), default="")
+    status = Column(String(20), default="queued", nullable=False, index=True)
+    # queued | planning | running | waiting_approval | ready | failed | cancelled
+    plan = Column(JSON, default=dict)          # {"planner": "llm"|"template", "commands": [...]}
+    steps = Column(JSON, default=list)         # [{cmd, risk, status, exit_code, stdout, ...}]
+    approved_steps = Column(JSON, default=list)  # indexes an admin cleared
+    error = Column(Text, default="")
+    zip_name = Column(String(200), default="")
+    zip_bytes = Column(Integer, default=0)
+    file_count = Column(Integer, default=0)
+    created_at = Column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+    finished_at = Column(DateTime(timezone=True), nullable=True)

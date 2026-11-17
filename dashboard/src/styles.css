@@ -532,3 +532,27 @@ tr.selected td { background: var(--surface-3); }
   background: transparent;
 }
 .console-out.err { color: var(--err); }
+
+/* ------------------------------------------------------------ ai builder -- */
+.build-progress { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; }
+.build-progress .bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.build-progress .bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--ok));
+  transition: width 0.4s ease;
+}
+select {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.85rem;
+}

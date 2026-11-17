@@ -43,6 +43,7 @@ HTTPS with Caddy and prints your API URL, dashboard URL and initial API key.
 | **OpenAI-compatible API** | `POST /v1/chat/completions` (stream + non-stream), `GET /v1/models`, `POST /v1/embeddings`, `GET /v1/usage`, `GET /v1/health` |
 | **Persistent memory** | Per-user facts, preferences, project context, summaries; semantic search, export, expiry, retention limits |
 | **RAG knowledge base** | PDF / TXT / DOCX / MD / HTML ingestion, chunking, embeddings, tenant-isolated vector search with citations |
+| **AI builder** | Ask in plain language → the agent writes the project, installs the packages it needs (vetted), and returns a **ZIP** (dashboard, API, or Telegram `/build`); ffmpeg renders video |
 | **Builder sandbox** | Isolated container (Python, Node, ffmpeg, git) where the AI builds a project or renders video and returns it as a **ZIP**; commands are vetted, approval-gated, quota-limited and audited |
 | **Vision** | OpenAI `image_url` content parts → local multimodal model (auto-routed, base64 only, 10 MB cap); Playground page for testing |
 | **Skills** | Named system prompts (per-user or global) attachable per request with `"skill": "name"`; managed from Dashboard → Skills, also used by Telegram/WhatsApp via the `default` skill |
@@ -50,7 +51,7 @@ HTTPS with Caddy and prints your API URL, dashboard URL and initial API key.
 | **Fine-tuning workflow** | JSONL dataset import/validation/export, LoRA/QLoRA job configs, external GPU handoff, artifact registry |
 | **Multi-user auth** | Super admin / admin / user roles, hashed API keys (`sk-katsu-…`), rotation, expiry, daily/monthly quotas, audit log |
 | **Chat integrations** | Official Telegram Bot API webhook + WhatsApp Cloud API webhook with opt-in handling and account linking |
-| **Admin dashboard** | 16 responsive dark-mode pages, every control wired to a real endpoint |
+| **Admin dashboard** | 17 responsive dark-mode pages, every control wired to a real endpoint |
 | **Installer & ops** | Idempotent `install.sh`, `update.sh`, `backup.sh`, `restore.sh`, `status.sh`, `uninstall.sh`, controlled `deployment/deploy.sh` |
 | **Security** | HTTPS via Caddy, bcrypt passwords, SHA-256 key hashes, encrypted provider secrets, rate limits, SSRF guards, tenant isolation, only 22/80/443 exposed |
 | **CI** | GitHub Actions: lint, tests, dashboard build, Docker build, dependency audit, secret scan, shell validation |
@@ -131,7 +132,7 @@ Complete endpoint reference with request/response examples:
 .
 ├── backend/            FastAPI app, services, routers, workers, tests, Alembic
 ├── sandbox/            isolated build runner (Dockerfile, runner.py, smoke test)
-├── dashboard/          React + Vite admin UI (16 pages) and nginx image
+├── dashboard/          React + Vite admin UI (17 pages) and nginx image
 ├── installer/          installer helper modules (common, wizard, cloudflare)
 ├── deployment/         Caddyfile + controlled deploy script
 ├── database/           PostgreSQL/pgvector init SQL
@@ -167,6 +168,9 @@ Key knobs:
 | `SANDBOX_TOKEN` | generated | shared secret between backend and the sandbox runner; empty disables the sandbox |
 | `SANDBOX_REQUIRE_APPROVAL` | `true` | jobs must be approved before commands run |
 | `SANDBOX_MAX_COMMANDS_PER_DAY` | `60` | per-admin daily command budget |
+| `SANDBOX_AUTO_APPROVE` | `true` | safe commands + vetted installs run without asking |
+| `BUILD_DAILY_LIMIT` | `5` | AI builds per user per 24 h |
+| `BUILD_MAX_STEPS` | `12` | commands per build plan |
 
 ## Operations
 
@@ -193,9 +197,12 @@ Read the full threat model and hardening guide: **[SECURITY.md](SECURITY.md)**.
 
 ## Testing status
 
-- **Executed:** 58 backend API tests (`pytest`, also re-run with the pinned
-  dependency set on Python 3.12 in CI), dashboard production build, live HTTP
-  smoke of the API, Alembic baseline on an empty database, shell syntax checks.
+- **Executed:** 90 backend tests (`pytest`; 7 of them drive the real sandbox
+  runner end-to-end — website build, package install, video render, blocked
+  commands — also re-run with the pinned dependency set on Python 3.12 in CI),
+  dashboard production build, live HTTP smoke of the API including a full
+  build → ZIP download, Alembic baseline on an empty database, shell syntax
+  checks.
 - **Executed in CI:** both Docker images build, the backend container boots and
   answers `/healthz` + `/health` + `/openapi.json` as a non-root user, the
   dashboard container serves the SPA, and the sandbox image is built, booted and

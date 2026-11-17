@@ -16,7 +16,7 @@ no GPU, no UpCloud VPS, no Telegram/WhatsApp/provider credentials.**
 ```bash
 cd backend
 python3 -m pytest tests/ -q
-# 58 passed, 1 warning
+# 90 passed, 7 skipped (end-to-end tests are opt-in)
 ```
 
 Coverage (SQLite-backed TestClient, isolated DB per run):
@@ -27,6 +27,8 @@ Coverage (SQLite-backed TestClient, isolated DB per run):
 | Auth | login success, login failure, unauthorized `401`, admin seeding |
 | Models | OpenAI-compatible `/v1/models` incl. `auto` |
 | Chat | request validation (empty/invalid messages), provider-failure path
+| Builder | policy (auto-run / review / block), templates for website·video·script, plan parsing, background scheduling, lifecycle (queued→ready→ZIP→delete), approval pause+resume, blocked command fails build, quota 429, tenant isolation 403, cancel, download-before-ready 409, restart recovery |
+| Telegram | `/build` without link, empty prompt, job creation + acknowledgement, `/builds` listing, document sender no-op without token |
 | Sandbox | blocked commands (docker/ssh/mount/sudo/rm -rf //proc), high-risk network installs, empty + oversized commands, output clipping, auth `401`, status payload, full job lifecycle (create → pending `409` → approve → blocked `400` → exec → log → files → ZIP → delete), high-risk gate, empty-archive `404`, traversal job id |
 | Embeddings | 384-dim vectors, list input |
 | Memory | create, list, semantic search, delete, expiry handling |
@@ -162,6 +164,7 @@ Run logs: `Actions` tab on the pull request.
 | Item | Why not run | How to verify on your VPS |
 | --- | --- | --- |
 | Full `docker compose up` (all 8 services) | No Docker daemon in the build sandbox; CI boots only the backend/dashboard images individually | `docker compose build && docker compose up -d` then `./status.sh` |
+| Builder against a real runner | `backend/tests/test_build_e2e.py` (opt-in, `KATSU_SANDBOX_E2E=1`) — run in CI by the `AI builder end-to-end (real sandbox)` job: builds a website ZIP, installs `six` from PyPI as an auto-approved high-risk command, pauses on an unknown host, refuses `/proc`, cleans the workspace, and renders an MP4 (`KATSU_E2E_VIDEO=1`) | `KATSU_SANDBOX_E2E=1 SANDBOX_URL=http://127.0.0.1:8100 SANDBOX_TOKEN=… pytest tests/test_build_e2e.py -q` |
 | Sandbox image inside Compose | CI builds the image, boots it, runs `sandbox/smoke_test.py` (build → upload → blocked commands → timeout → ZIP → cleanup) and asserts non-root + no bind mounts; the full Compose wiring (backend ↔ sandbox over the internal network) is only exercised on the VPS | `docker compose up -d sandbox backend` then Dashboard → Builder & sandbox → create job → approve → `echo hi` → Download ZIP |
 | ffmpeg render inside the sandbox | No ffmpeg in the build sandbox (image installs it; CI asserts presence via `/health`) | Job → `ffmpeg -y -f lavfi -i testsrc=size=640x360:rate=25 -t 3 -pix_fmt yuv420p demo.mp4` → ZIP |
 | Real local inference (Ollama) | No Ollama runtime / model weights available | `./scripts/katsu pull qwen2.5:1.5b` then `bash tests/smoke.sh` |

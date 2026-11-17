@@ -218,6 +218,21 @@ separate container, and the controls are deliberately layered:
 * **Non-root.** The container runs as `uid 10002`; CI asserts this plus "no host
   bind mounts" on every PR.
 
+**User-facing builds (v1.2.0).** `/v1/builds` is available to every
+authenticated user, because that is the feature: a user asks and the bot builds.
+The blast radius stays bounded by the same policy — safe commands and
+allow-listed installs run automatically, unknown hosts pause for an admin, and
+escapes fail the build. Extra controls: `BUILD_DAILY_LIMIT` (5/24 h per user),
+`BUILD_MAX_STEPS` (12), `BUILD_STEP_TIMEOUT` (300 s), one build at a time, ZIP
+size cap (`BUILD_MAX_ZIP_MB`, 50) and full audit (`build.exec` per command).
+Builds run as the requesting user; a non-admin cannot approve their own paused
+command.
+
+**ZIP storage.** Finished builds are written to `$KATSU_DATA_DIR/builds/<id>.zip`
+(the `katsu_data` volume, same place as knowledge uploads), inside the backend
+container only — never a host path. `DELETE /v1/builds/{id}` removes the ZIP and
+wipes the sandbox workspace.
+
 Known limitation, stated plainly: the runner **has outbound network access**
 because the operator authorised installing packages and pulling tools from
 GitHub/PyPI/npm. That is a supply-chain surface, not a container escape: vet
@@ -257,6 +272,9 @@ Verified by automated tests / build:
 * WhatsApp verification token rejection (`403`) and opt-in webhook handling.
 * Sandbox vetting: dangerous commands blocked, network installs gated by
   approval, invalid job ids rejected, empty workspace `404`, ZIP round trip.
+* Builder: safe installs auto-run, unknown hosts pause the build, escapes fail
+  it, tenant isolation (`403` for other users' builds), daily quota `429`,
+  cancelled builds never resume, stale builds are marked failed after a restart.
 * Sandbox container runs non-root (`uid 10002`) and bind-mounts no host path
   (CI job `sandbox-image`).
 * No secrets tracked in git (CI check).

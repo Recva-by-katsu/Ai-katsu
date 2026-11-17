@@ -14,6 +14,7 @@ import Finetune from './pages/Finetune.jsx'
 import Skills from './pages/Skills.jsx'
 import Playground from './pages/Playground.jsx'
 import Builder from './pages/Builder.jsx'
+import Builds from './pages/Builds.jsx'
 import Telegram from './pages/Telegram.jsx'
 import WhatsApp from './pages/WhatsApp.jsx'
 import SecurityLogs from './pages/SecurityLogs.jsx'
@@ -32,6 +33,7 @@ const NAV = [
     items: [
       ['/models', 'Local models'],
       ['/providers', 'Providers'],
+      ['/builds', 'AI builder'],
       ['/playground', 'Playground'],
       ['/builder', 'Builder & sandbox'],
       ['/skills', 'Skills'],
@@ -233,6 +235,7 @@ export default function App() {
             <Route path="/providers" element={<Providers />} />
             <Route path="/playground" element={<Playground />} />
             <Route path="/builder" element={<Builder />} />
+            <Route path="/builds" element={<Builds />} />
             <Route path="/skills" element={<Skills />} />
             <Route path="/usage" element={<Usage />} />
             <Route path="/knowledge" element={<Knowledge />} />

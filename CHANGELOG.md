@@ -3,6 +3,49 @@
 All notable changes to KATSU AI Autopilot. Format based on Keep a Changelog;
 versions follow Semantic Versioning.
 
+## [1.2.0] — 2026-11-17
+
+### Added
+
+- **The bot now builds, not just answers.** `POST /v1/builds` takes a plain
+  request ("buatkan website company profile 3 halaman", "bikin video slideshow
+  10 detik") and the agent plans it, writes the files, installs what it needs and
+  returns a finished **ZIP**: `GET /v1/builds/{id}/download`. Works from the
+  dashboard (**AI builder** page) and from Telegram with `/build <permintaan>` —
+  the bot sends the ZIP as a document in the same chat.
+- **Auto-run policy for installs** (`SANDBOX_AUTO_APPROVE=true`): commands that
+  touch only the workspace run immediately; `pip`/`npm`/`git clone` from
+  allow-listed hosts (PyPI, npm, GitHub) are vetted and installed **without**
+  asking; unknown hosts and `curl … | sh` **pause the build** until an admin
+  approves it (`POST /v1/builds/{id}/approve`); `docker`/`mount`/`ssh`/`sudo`
+  and friends are blocked and fail the build with a reason.
+- **Planner with a safety net.** The local model writes the plan as JSON; if no
+  model is pulled (or it answers garbage) the builder falls back to built-in
+  templates for website / video / script, so the feature works on a fresh VPS.
+- **Video via ffmpeg.** The `video` kind renders title cards with `drawtext`
+  (DejaVu fonts are now in the image), concatenates them and produces
+  `katsu-video.mp4` — real files, not a promise.
+- Quotas and limits: `BUILD_DAILY_LIMIT` (5 builds/24 h per user),
+  `BUILD_MAX_STEPS` (12 commands), `BUILD_STEP_TIMEOUT` (300 s),
+  `BUILD_MAX_ZIP_MB` (50), plus the existing sandbox isolation. Builds
+  interrupted by a restart are marked failed instead of hanging forever.
+- Audit trail: `build.create`, `build.exec`, `build.exec.blocked`,
+  `build.approve`, `build.download`, `build.cancel`, `build.delete`.
+- CI: new `AI builder end-to-end (real sandbox)` job runs the agent against the
+  built sandbox image — website build, real package install from PyPI, ffmpeg
+  video render, unknown-host pause, blocked escape.
+
+### Notes / limits
+
+- Video is **composed** with ffmpeg (text cards, images, audio you provide).
+  Generative text-to-video is not possible on 4 vCPU without a GPU.
+- A build is serialised: one at a time per instance (`BUILD` semaphore) so chat
+  keeps responding while a project is being built.
+- The planner depends on the local model's quality; the templates are the floor,
+  not the ceiling. Complex apps may need several prompts.
+- ZIPs are stored on the `katsu_data` volume; deleting a build removes both the
+  ZIP and the sandbox workspace.
+
 ## [1.1.0] — 2026-11-16
 
 ### Added

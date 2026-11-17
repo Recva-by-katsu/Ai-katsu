@@ -49,6 +49,20 @@ class Settings(BaseSettings):
         ]
     )
 
+    # AI builder: a user asks for a project, the agent plans + runs it in the
+    # sandbox and returns a ZIP.
+    build_enabled: bool = True
+    build_use_llm: bool = True
+    build_max_steps: int = 12
+    build_step_timeout: int = 300
+    build_daily_limit: int = 5
+    build_max_zip_mb: int = 50
+    # Safe commands (and installs from allow-listed hosts) run without approval;
+    # unknown hosts / pipe-to-shell wait for an admin. This is the operator's
+    # "kalau aman langsung install aja" rule.
+    sandbox_auto_approve: bool = True
+    katsu_data_dir: str = "./data"
+
     external_default_base_url: str = "https://api.openai.com/v1"
     external_timeout: float = 60.0
     external_max_retries: int = 2

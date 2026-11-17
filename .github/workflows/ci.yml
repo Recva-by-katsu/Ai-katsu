@@ -168,6 +168,51 @@ jobs:
           docker logs katsu-sandbox-ci 2>&1 | tail -n 20
           docker rm -f katsu-sandbox-ci
 
+  build-agent-e2e:
+    name: AI builder end-to-end (real sandbox)
+    runs-on: ubuntu-latest
+    needs: [backend-tests]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt pytest==8.3.4 httpx==0.28.1
+      - name: Build and boot the sandbox runner
+        run: |
+          docker build -t katsu-sandbox:ci ./sandbox
+          docker run -d --name katsu-sandbox-e2e \
+            -e SANDBOX_TOKEN=ci-sandbox-token \
+            --security-opt no-new-privileges:true \
+            -p 18100:8100 katsu-sandbox:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:18100/health; then ready=1; break; fi
+            sleep 2
+          done
+          if [[ "${ready:-0}" != "1" ]]; then docker logs katsu-sandbox-e2e; exit 1; fi
+      - name: Run builder end-to-end suite (website, install, video, blocked)
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///./ci_builds.db
+          SECRET_KEY: ci-test-secret-key-not-for-production
+          KATSU_ENABLE_BOOTSTRAP: "false"
+          KATSU_SANDBOX_E2E: "1"
+          KATSU_E2E_VIDEO: "1"
+          KATSU_E2E_DATA_DIR: /tmp/katsu-e2e-data
+          SANDBOX_URL: http://127.0.0.1:18100
+          SANDBOX_TOKEN: ci-sandbox-token
+        run: pytest tests/test_build_e2e.py -q
+      - name: Show sandbox logs on failure
+        if: failure()
+        run: docker logs katsu-sandbox-e2e || true
+      - name: Cleanup
+        if: always()
+        run: docker rm -f katsu-sandbox-e2e || true
+
   security-audit:
     name: Dependency & secret scan
     runs-on: ubuntu-latest
@@ -259,7 +304,7 @@ jobs:
   ci-status:
     name: CI status
     runs-on: ubuntu-latest
-    needs: [backend-lint, backend-tests, dashboard-build, docker-build, security-audit, shell-validation]
+    needs: [backend-lint, backend-tests, dashboard-build, docker-build, sandbox-image, build-agent-e2e, security-audit, shell-validation]
     if: always()
     steps:
       - name: Fail if any job failed
@@ -269,6 +314,8 @@ jobs:
             "${{ needs.backend-tests.result }}"
             "${{ needs.dashboard-build.result }}"
             "${{ needs.docker-build.result }}"
+            "${{ needs.sandbox-image.result }}"
+            "${{ needs.build-agent-e2e.result }}"
             "${{ needs.security-audit.result }}"
             "${{ needs.shell-validation.result }}"
           )
