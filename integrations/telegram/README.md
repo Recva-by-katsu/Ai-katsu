@@ -53,6 +53,8 @@ successful send proves token + network + webhook configuration.
 | --- | --- |
 | `/start` | Welcome + chat id (for linking) |
 | `/link` | Shows linking instructions / current link state |
+| `/build <permintaan>` | AI membangun project di sandbox VPS lalu mengirim **ZIP**-nya sebagai dokumen |
+| `/builds` | Daftar 5 build terakhir beserta statusnya |
 | `/reset` | Clears the conversation state for this chat (memory is kept) |
 | plain text | Routed AI reply (RAG + memory applied) |
 
@@ -61,6 +63,10 @@ successful send proves token + network + webhook configuration.
 * Long polling is not used; Telegram requires a public HTTPS webhook.
 * Telegram allows ~30 messages/second per bot; KATSU replies one message per
   incoming message, so no burst handling is required.
+* `/build` uses the same vetting as the dashboard builder: paket dari PyPI/npm/
+  GitHub langsung dipasang, host tak dikenal menunggu persetujuan admin, perintah
+  berbahaya ditolak. Dokumen Telegram dibatasi ~50 MB; hasil lebih besar
+  diarahkan ke dashboard → **AI builder**.
 * Live delivery was **not** verified in the build environment (no bot token
   available). The webhook endpoint and command handling are covered by tests —
   see `docs/TESTING.md`.

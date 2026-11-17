@@ -76,7 +76,9 @@ MEDIUM_HINTS: list[tuple[str, str]] = [
 ]
 
 HOST_RE = re.compile(r"https?://([A-Za-z0-9.\-]+)")
-SCP_RE = re.compile(r"[\w.\-]+@([\w.\-]+):")
+# user@host:path — the host part must contain a letter, otherwise values such as
+# ffmpeg's "fontcolor=white@0.75:fontsize=30" would look like a remote host.
+SCP_RE = re.compile(r"[\w.\-]+@([A-Za-z0-9.\-]*[A-Za-z][A-Za-z0-9.\-]*):")
 
 
 @dataclass
@@ -100,6 +102,11 @@ def _hosts_in(cmd: str) -> list[str]:
     hosts = [m.group(1) for m in HOST_RE.finditer(cmd)]
     hosts += [m.group(1) for m in SCP_RE.finditer(cmd)]
     return sorted({h.lower() for h in hosts})
+
+
+def untrusted_hosts(cmd: str) -> list[str]:
+    """Hosts in a command that are not on the allow-list (used by the builder)."""
+    return [h for h in _hosts_in(cmd or "") if not _allowed_host(h)]
 
 
 def _allowed_host(host: str) -> bool:

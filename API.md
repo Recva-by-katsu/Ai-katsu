@@ -34,9 +34,10 @@ Human-friendly entry points (not part of the JSON API):
 11. [Admin: fine-tuning](#admin-fine-tuning)
 12. [Admin: settings, logs, backup](#admin-settings-logs-backup)
 13. [Messaging integrations](#messaging-integrations)
-14. [Sandbox (build & ship a ZIP)](#sandbox-build--ship-a-zip)
-15. [Health](#health)
-16. [Errors & limits](#errors--limits)
+14. [AI builder (request → ZIP)](#ai-builder-request--zip)
+15. [Sandbox (build & ship a ZIP)](#sandbox-build--ship-a-zip)
+16. [Health](#health)
+17. [Errors & limits](#errors--limits)
 
 ---
 
@@ -432,6 +433,88 @@ See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
 
 ---
 
+## AI builder (request → ZIP)
+
+The part end users actually use: they ask for a project, the agent builds it on
+the VPS and the result comes back as a **ZIP**. Every command is vetted
+(see [Sandbox](#sandbox-build--ship-a-zip)); safe installs run automatically.
+
+### GET /builds/status
+
+```json
+{"enabled": true, "planner": "llm+templates", "kinds": ["auto","website","video","script"],
+ "max_steps": 12, "step_timeout": 300, "daily_limit": 5, "max_zip_mb": 50,
+ "auto_approve": true}
+```
+
+### POST /builds
+
+```bash
+curl -s https://<API_DOMAIN>/v1/builds \
+  -H "Authorization: Bearer $KATSU_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"prompt":"Buatkan website company profile 3 halaman untuk jasa konsultasi IT","kind":"website"}'
+```
+
+`kind`: `auto` (inferred), `website`, `video`, `script`. Returns `201` with the
+build (`status: queued`). Limits: `BUILD_DAILY_LIMIT` builds per user per 24 h
+(`429`), `503` when the builder or sandbox is disabled.
+
+### GET /builds/{id}
+
+```json
+{
+  "id": "…", "title": "Buatkan website company profile…", "status": "ready",
+  "planner": "template", "zip_bytes": 1746, "file_count": 3,
+  "download_url": "/v1/builds/<id>/download",
+  "steps": [
+    {"cmd":"mkdir -p site/assets","risk":"low","policy":"run","status":"ok","exit_code":0,
+     "stdout":"","stderr":"","duration_ms":6,"reasons":["tidak ada pola berisiko"]},
+    {"cmd":"python3 -m pip install --quiet --target vendor six","risk":"high","policy":"run",
+     "status":"ok","exit_code":0}
+  ]
+}
+```
+
+Statuses: `queued` → `planning` → `running` → `ready` | `waiting_approval` |
+`failed` | `cancelled`.
+
+### GET /builds/{id}/download
+
+The finished ZIP (`409` while the build is not ready, `404` if the file was
+removed). Owner or admin only.
+
+### POST /builds/{id}/approve  *(admin)*
+
+Continues a build paused on a command that touches an unknown host or pipes a
+remote script into a shell.
+
+### POST /builds/{id}/cancel · DELETE /builds/{id}
+
+Cancel stops the run (and wipes the workspace); delete also removes the stored
+ZIP and the record. `204` on success.
+
+### Telegram
+
+```
+/build buatkan website portfolio 3 halaman
+/builds          # daftar build terakhir
+```
+
+The bot replies with progress, then sends the ZIP as a **document** (Telegram caps
+documents at ~50 MB; larger results point to the dashboard).
+
+### How a build runs
+
+1. **Plan** — local model returns `{"title","commands"}`; on failure the built-in
+   template for the detected kind is used, so a VPS without a model still works.
+2. **Vet + run** each command via the sandbox runner (same blocklist as above).
+   Safe commands and installs from `SANDBOX_ALLOW_HOSTS` run immediately;
+   unknown hosts pause for approval; escapes fail the build.
+3. **Deliver** — workspace archived to `/app/data/builds/<id>.zip`, listed with
+   file count and size.
+
+One build runs at a time per instance so chat stays responsive.
+
 ## Sandbox (build & ship a ZIP)
 
 Admin-only. The AI builds projects (static sites, Python/Node packages, video
@@ -528,7 +611,7 @@ outbound internet (needed to install packages), so vet what you install. See
 ```json
 {
   "status": "ok",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "uptime_seconds": 3821,
   "database": "ok",
   "ollama": "ok",

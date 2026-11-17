@@ -17,6 +17,7 @@ from .models import ResearchSource, User
 from .routers import (
     admin,
     auth,
+    builds,
     chat,
     health,
     knowledge,
@@ -27,6 +28,7 @@ from .routers import (
     whatsapp,
 )
 from .security import hash_password
+from .services import builds as builds_service
 from .version import __version__
 
 settings = get_settings()
@@ -99,6 +101,16 @@ async def lifespan(app: FastAPI):
         finally:
             db.close()
     seed_research_sources()
+    # A build cannot survive a restart: the container workspace outlives the
+    # process, but the asyncio task that drives it does not. Mark them failed so
+    # the UI never shows a build stuck at "running".
+    db = SessionLocal()
+    try:
+        stale = builds_service.recover_stale(db)
+        if stale:
+            logger.info("Marked %s interrupted build(s) as failed", stale)
+    finally:
+        db.close()
     yield
 
 
@@ -136,6 +148,7 @@ app.include_router(admin.router, prefix=prefix)
 app.include_router(telegram.router, prefix=prefix)
 app.include_router(whatsapp.router, prefix=prefix)
 app.include_router(sandbox.router, prefix=prefix)
+app.include_router(builds.router, prefix=prefix)
 
 
 LANDING_PAGE = """<!doctype html>

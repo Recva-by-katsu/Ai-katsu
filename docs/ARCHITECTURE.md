@@ -52,7 +52,8 @@ backend/app/
 | `research_runs` | run status, sources checked, documents added |
 | `datasets`, `training_jobs` | fine-tuning workflow + LoRA/QLoRA configs |
 | `telegram_links`, `whatsapp_links` | chat id → KATSU user, opt-in state |
-| `sandbox_jobs`, `sandbox_commands` | build workspace per admin + every executed command with risk/exit code/output |
+| `sandbox_jobs`, `sandbox_commands` | workspace per admin + every executed command with risk/exit code/output |
+| `builds` | one row per AI build: prompt, kind, plan, per-step log, status, ZIP metadata |
 | `audit_logs` | actor, action, detail, IP |
 | `settings` | dashboard-managed overrides (masked on read) |
 
@@ -138,6 +139,31 @@ dashboard ──POST /v1/sandbox/jobs/{id}/exec──► backend
   last line before `subprocess`.
 * Build artefacts stay on the sandbox volume until downloaded or deleted;
   `SANDBOX_MAX_ARCHIVE_MB` (500 MB) bounds the download.
+
+## 7b. AI builder (v1.2.0)
+
+```
+user (dashboard / Telegram)
+   │ POST /v1/builds  "buatkan website company profile"
+   ▼
+builder service ── plan ──► local model (JSON)  ──fallback──► template
+   │                            │
+   │  for each command:         ▼
+   │   decide()  ──► run   ──► sandbox runner ──► /workspace/<build>
+   │             ├─► review (pause, admin approves)
+   │             └─► block  (fail with reason)
+   ▼
+archive ──► $KATSU_DATA_DIR/builds/<id>.zip ──► dashboard download / Telegram document
+```
+
+* Builds are serialised (`asyncio.Semaphore(1)`) so a 4 vCPU box keeps answering
+  chat while a project is generated; the sandbox runner limits concurrency too.
+* The plan is data, not code: commands are vetted individually, so a bad model
+  answer can never do more than a single reviewed command could.
+* `flag_modified` is required when mutating the JSON columns (`steps`, `plan`,
+  `approved_steps`) — otherwise SQLAlchemy skips the UPDATE.
+* Restart recovery marks `queued`/`planning`/`running` builds as failed: the
+  asyncio task driving a build does not survive a restart.
 
 ## 8. Why these choices for 4 vCPU / 8 GB / no GPU
 
