@@ -354,16 +354,19 @@ def daily_count(db: Session, user_id: str) -> int:
     )
 
 
-def can_create(db: Session, user: User) -> tuple[bool, str]:
-    """Same rules for every entry point (dashboard, API, Telegram)."""
+def can_create(db: Session, user: User) -> tuple[bool, str, int]:
+    """Same rules for every entry point (dashboard, API, Telegram).
+
+    Returns ``(allowed, reason, http_status)`` so callers don't have to guess
+    the status code from the message text.
+    """
     if not settings.build_enabled:
-        return False, "Builder dinonaktifkan (BUILD_ENABLED=false)."
+        return False, "Builder dinonaktifkan (BUILD_ENABLED=false).", 503
     if not sb.enabled():
-        return False, "Sandbox belum aktif — isi SANDBOX_TOKEN di .env lalu restart backend."
-    used = daily_count(db, user.id)
-    if used >= settings.build_daily_limit:
-        return False, f"Kuota build harian habis ({settings.build_daily_limit} build/24 jam)."
-    return True, ""
+        return False, "Sandbox belum aktif — isi SANDBOX_TOKEN di .env lalu restart backend.", 503
+    if daily_count(db, user.id) >= settings.build_daily_limit:
+        return False, f"Kuota build harian habis ({settings.build_daily_limit} build/24 jam).", 429
+    return True, "", 200
 
 
 def create(db: Session, user: User, prompt: str, kind: str = "auto") -> Build:
@@ -447,6 +450,12 @@ async def _deliver(db: Session, build: Build) -> None:
     build.file_count = int(files.get("count", 0) or 0)
     _set_status(build, "ready")
     _save(db, build)
+    # The ZIP is the deliverable and it is stored on the data volume, so the
+    # container workspace can go — otherwise the sandbox volume grows forever.
+    try:
+        await sb.delete_job(build.id)
+    except Exception:  # noqa: BLE001 - cleanup is best effort
+        pass
 
 
 async def advance(build_id: str) -> None:
@@ -470,7 +479,10 @@ async def advance(build_id: str) -> None:
 
         steps = list(build.steps or [])
         for index, step in enumerate(steps):
-            db.refresh(build)
+            try:
+                db.refresh(build)
+            except Exception:  # noqa: BLE001 - the user deleted the build mid-run
+                return
             if build.status == "cancelled":
                 return
             if step.get("status") not in ("pending", "review"):
@@ -541,9 +553,28 @@ def start(build_id: str) -> None:
         async with _BUILD_SEM:
             await advance(build_id)
 
-    task = asyncio.create_task(runner())
+    coro = runner()
+    try:
+        task = asyncio.create_task(coro)
+    except RuntimeError:
+        # Called from a sync context (threadpool): close the coroutine instead of
+        # leaking it, and mark the build so it never sits at "queued" forever.
+        coro.close()
+        _set_status_queued_message(build_id)
+        return
     _TASKS.add(task)
     task.add_done_callback(_TASKS.discard)
+
+
+def _set_status_queued_message(build_id: str) -> None:
+    db = SessionLocal()
+    try:
+        build = db.get(Build, build_id)
+        if build and build.status == "queued":
+            _set_status(build, "failed", "tidak ada event loop untuk menjalankan build")
+            _save(db, build)
+    finally:
+        db.close()
 
 
 async def run_now(build_id: str) -> None:

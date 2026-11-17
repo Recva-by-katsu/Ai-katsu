@@ -160,7 +160,7 @@ async def telegram_webhook(request: Request, db: Session = Depends(get_db)):
                 db=db,
             )
             return {"ok": True}
-        allowed, reason = builds_service.can_create(db, user)
+        allowed, reason, _code = builds_service.can_create(db, user)
         if not allowed:
             await send_message(chat_id, reason, db=db)
             return {"ok": True}

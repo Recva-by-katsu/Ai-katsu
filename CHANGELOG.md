@@ -3,6 +3,33 @@
 All notable changes to KATSU AI Autopilot. Format based on Keep a Changelog;
 versions follow Semantic Versioning.
 
+## [1.2.1] — 2026-11-17
+
+Audit pass over 1.1.0/1.2.0. No feature changes; correctness, cleanup and docs.
+
+### Fixed
+
+- **Builds no longer leave workspaces behind.** The sandbox workspace is deleted
+  as soon as the ZIP is stored on the data volume (previously it stayed until the
+  build was deleted, so the sandbox volume grew with every build).
+- **`can_create` returns an HTTP status** instead of the router guessing it from
+  the message text ("Kuota" → 429); disabled builder/sandbox is now always 503.
+- **Scheduling without an event loop** (e.g. a future sync caller) closes the
+  coroutine and marks the build `failed` instead of leaking a coroutine and
+  leaving the build at `queued` forever.
+- **Deleting a build while it runs** no longer crashes the background task with
+  a SQLAlchemy refresh error.
+- **AI builder page** read `sandbox_auto_approve` while the API returns
+  `auto_approve`, so the "auto-install aman / approval manual" badge was always
+  the same; the polling loop also no longer performs side effects inside a state
+  updater.
+- **Docs drift:** dashboard page count (19, was 17), test counts
+  (103 collected: 96 default + 7 end-to-end), Telegram `/build` documented in
+  `integrations/telegram/README.md`, `.env.example` documents `SANDBOX_ALLOW_HOSTS`.
+- **`status.sh`** prints a *Builder sandbox* health line; CI no longer sets an
+  unused `KATSU_ENABLE_BOOTSTRAP` variable; dead code removed
+  (`ApprovalIn`, `Verdict.appends`, `sandbox.write_file`), unused test import.
+
 ## [1.2.0] — 2026-11-17
 
 ### Added

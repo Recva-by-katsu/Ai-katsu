@@ -285,6 +285,8 @@ def test_builds_require_auth_and_are_tenant_isolated(client, auth_headers, fake_
 
     headers = {"Authorization": f"Bearer {token}"}
     assert client.get(f"/v1/builds/{build_id}", headers=headers).status_code == 403
+    assert client.get(f"/v1/builds/{build_id}/download", headers=headers).status_code == 403
+    assert client.post(f"/v1/builds/{build_id}/approve", headers=headers).status_code == 403
     assert client.get(f"/v1/builds/{build_id}", headers=auth_headers).status_code == 200
     assert all(b["id"] != build_id for b in client.get("/v1/builds", headers=headers).json())
 
@@ -340,3 +342,103 @@ def test_serialize_marks_download_only_when_ready():
     build.status = "ready"
     assert builds.serialize(build)["download_url"].endswith("/download")
     assert json.dumps(builds.serialize(build))  # serialisable
+
+
+# ---------------------------------------------------------------------------
+# Guards added during the 1.2.0 review
+# ---------------------------------------------------------------------------
+def test_can_create_returns_explicit_status_codes():
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == "gate@example.com").first()
+        if not user:
+            user = User(email="gate@example.com", password_hash=hash_password("gate-password-123"),
+                        role="user", display_name="Gate")
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        ok, reason, code = builds.can_create(db, user)
+        assert ok is True and code == 200 and reason == ""
+    finally:
+        db.close()
+
+
+def test_can_create_reports_quota_with_429(monkeypatch):
+    monkeypatch.setattr(builds.settings, "build_daily_limit", 0)
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == "gate@example.com").first()
+        ok, reason, code = builds.can_create(db, user)
+        assert ok is False and code == 429 and "Kuota" in reason
+    finally:
+        db.close()
+
+
+def test_can_create_reports_disabled_sandbox_with_503(monkeypatch):
+    monkeypatch.setattr(builds.settings, "sandbox_token", "")
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == "gate@example.com").first()
+        ok, reason, code = builds.can_create(db, user)
+        assert ok is False and code == 503 and "SANDBOX_TOKEN" in reason
+    finally:
+        db.close()
+
+
+def test_workspace_is_cleaned_after_delivery(client, auth_headers, monkeypatch):
+    """The ZIP lives on the data volume; the container workspace is disposable."""
+    deleted: list[str] = []
+
+    async def fake_exec(job_id, cmd, timeout):
+        return {"exit_code": 0, "stdout": "ok", "stderr": "", "duration_ms": 1}
+
+    async def fake_list(job_id):
+        return {"job": job_id, "count": 2, "files": []}
+
+    async def fake_archive(job_id):
+        return b"PK\x05\x06" + b"\x00" * 18
+
+    async def fake_delete(job_id):
+        deleted.append(job_id)
+        return True
+
+    monkeypatch.setattr(sb, "exec_command", fake_exec)
+    monkeypatch.setattr(sb, "list_files", fake_list)
+    monkeypatch.setattr(sb, "archive", fake_archive)
+    monkeypatch.setattr(sb, "delete_job", fake_delete)
+    monkeypatch.setattr(builds, "start", lambda build_id: None)
+    monkeypatch.setattr(builds.settings, "build_daily_limit", 100)
+    monkeypatch.setattr(builds.settings, "katsu_data_dir", "/tmp/katsu-builds-test")
+
+    build_id = client.post("/v1/builds", headers=auth_headers,
+                           json={"prompt": "website kecil untuk uji cleanup"}).json()["id"]
+    run_build(build_id)
+    assert client.get(f"/v1/builds/{build_id}", headers=auth_headers).json()["status"] == "ready"
+    assert deleted == [build_id]
+
+
+def test_start_without_event_loop_marks_build_failed():
+    """Calling the scheduler from sync code must not leave a build queued forever."""
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == "gate@example.com").first()
+        build = Build(user_id=user.id, prompt="tanpa loop", kind="auto", status="queued",
+                      plan={}, steps=[], approved_steps=[])
+        db.add(build)
+        db.commit()
+        db.refresh(build)
+        build_id = build.id
+    finally:
+        db.close()
+
+    builds.start(build_id)  # no running loop here
+
+    db = SessionLocal()
+    try:
+        build = db.get(Build, build_id)
+        assert build.status == "failed"
+        assert "event loop" in build.error
+        db.delete(build)
+        db.commit()
+    finally:
+        db.close()

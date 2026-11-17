@@ -35,40 +35,32 @@ export default function Builds() {
   const [current, setCurrent] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const timer = useRef(null)
+  const currentId = useRef(null)
+  const lastStatus = useRef('')
 
-  async function loadStatus() {
-    try { setInfo(await api('/v1/builds/status')) } catch (e) { setError(e.message) }
-  }
-
-  async function loadList() {
-    try {
-      const rows = await api('/v1/builds')
-      setItems(rows)
-      return rows
-    } catch (e) {
-      setError(e.message)
-      return []
-    }
-  }
-
-  async function open(id) {
-    try { setCurrent(await api(`/v1/builds/${id}`)) } catch (e) { setError(e.message) }
-  }
+  useEffect(() => { currentId.current = current?.id || null }, [current])
+  useEffect(() => { lastStatus.current = current?.status || '' }, [current])
 
   useEffect(() => {
     loadStatus()
     loadList()
-    timer.current = setInterval(async () => {
-      const rows = await loadList()
-      setCurrent(prev => {
-        if (!prev) return prev
-        const row = rows.find(r => r.id === prev.id)
-        if (row && row.status !== prev.status) api(`/v1/builds/${prev.id}`).then(setCurrent).catch(() => {})
-        return prev
-      })
+    // Poll while a build is in flight; refresh the detail when its status
+    // changes. No side effects inside a state updater.
+    const timer = setInterval(async () => {
+      await loadList()
+      const id = currentId.current
+      if (!id) return
+      const inFlight = ['queued', 'planning', 'running', 'waiting_approval'].includes(lastStatus.current)
+      if (inFlight) {
+        try { setCurrent(await api(`/v1/builds/${id}`)) } catch { /* deleted */ }
+      } else {
+        const row = (await api('/v1/builds').catch(() => []))?.find?.(r => r.id === id)
+        if (row && row.status !== lastStatus.current) {
+          try { setCurrent(await api(`/v1/builds/${id}`)) } catch { /* ignore */ }
+        }
+      }
     }, 4000)
-    return () => clearInterval(timer.current)
+    return () => clearInterval(timer)
   }, [])
 
   async function create() {
@@ -154,7 +146,7 @@ export default function Builds() {
             <span className="badge blue">planner: {info.planner}</span>
             <span className="badge blue">{info.daily_limit} build/hari</span>
             <span className="badge grey">maks {info.max_steps} langkah</span>
-            <span className="badge grey">{info.sandbox_auto_approve === false ? 'approval manual' : 'auto-install aman'}</span>
+            <span className="badge grey">{info.auto_approve === false ? 'approval manual' : 'auto-install aman'}</span>
           </div>
         )}
 

@@ -199,7 +199,6 @@ jobs:
         env:
           DATABASE_URL: sqlite:///./ci_builds.db
           SECRET_KEY: ci-test-secret-key-not-for-production
-          KATSU_ENABLE_BOOTSTRAP: "false"
           KATSU_SANDBOX_E2E: "1"
           KATSU_E2E_VIDEO: "1"
           KATSU_E2E_DATA_DIR: /tmp/katsu-e2e-data
