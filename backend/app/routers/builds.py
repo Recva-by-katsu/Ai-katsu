@@ -36,10 +36,6 @@ class BuildIn(BaseModel):
     kind: str = Field(default="auto", pattern="^(auto|website|video|script)$")
 
 
-class ApprovalIn(BaseModel):
-    confirm: bool = True
-
-
 def _load(db: Session, build_id: str, user: User) -> Build:
     build = db.get(Build, build_id)
     if not build:
@@ -70,9 +66,9 @@ async def create_build(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    allowed, reason = builds.can_create(db, user)
+    allowed, reason, code = builds.can_create(db, user)
     if not allowed:
-        raise HTTPException(429 if "Kuota" in reason else 503, reason)
+        raise HTTPException(code, reason)
 
     build = builds.create(db, user, payload.prompt, payload.kind)
     audit(db, user.id, "build.create", f"{build.id} {payload.prompt[:80]}",

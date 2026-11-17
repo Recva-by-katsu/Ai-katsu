@@ -100,6 +100,32 @@ def fake_runner(monkeypatch):
     return deleted
 
 
+def _user_headers(email: str = "sandbox-user@example.com") -> dict:
+    from app.database import SessionLocal
+    from app.models import User
+    from app.security import create_access_token, hash_password
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.email == email).first()
+        if not user:
+            user = User(email=email, password_hash=hash_password("sandbox-user-password"),
+                        role="user", display_name="Sandbox User")
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+        return {"Authorization": f"Bearer {create_access_token(user.id, user.role)}"}
+    finally:
+        db.close()
+
+
+def test_sandbox_console_is_admin_only(client):
+    headers = _user_headers()
+    assert client.get("/v1/sandbox/status", headers=headers).status_code == 403
+    assert client.get("/v1/sandbox/jobs", headers=headers).status_code == 403
+    assert client.post("/v1/sandbox/jobs", headers=headers, json={"title": "x"}).status_code == 403
+
+
 def test_sandbox_requires_auth(client):
     assert client.get("/v1/sandbox/jobs").status_code == 401
     assert client.post("/v1/sandbox/jobs", json={"title": "x"}).status_code == 401

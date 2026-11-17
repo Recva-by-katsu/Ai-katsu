@@ -165,3 +165,40 @@ sudo bash uninstall.sh --purge    # volumes, backups, .env (two confirmations)
 | `db` unhealthy / install aborts | `docker compose ps -a`; `docker compose logs --tail=100 db`. If the log ends with `could not read from input file: Is a directory`, `./database/init.sql` was a *directory* on the host (created by Docker because the file was missing): `rm -rf database && sudo bash install.sh` recreates it. Fixed for good in 1.0.2. |
 | `type "vector" does not exist` | `docker compose exec -T db psql -U katsu -d katsu -c 'CREATE EXTENSION IF NOT EXISTS vector;'` |
 | Running out of DB connections | raise `max_connections` or lower the SQLAlchemy pool size in `.env` |
+
+## 13. Builder & sandbox (v1.2.0)
+
+The AI builds projects inside the `sandbox` container and stores the finished ZIP
+on the `katsu_data` volume at `/app/data/builds/<build-id>.zip`.
+
+```bash
+# is the runner healthy and which tools does it have?
+docker compose exec sandbox curl -fsS http://localhost:8100/health | python3 -m json.tool
+
+# how much space are finished builds using?
+docker compose exec backend du -sh /app/data/builds
+docker compose exec backend ls -lh /app/data/builds | tail -n 20
+
+# remove the oldest ZIPs (the DB row stays; download would 404 afterwards)
+docker compose exec backend find /app/data/builds -name '*.zip' -mtime +30 -delete
+
+# what is the runner doing right now?
+docker compose logs sandbox --tail=100
+```
+
+Notes:
+
+* The workspace inside the sandbox volume is deleted automatically as soon as a
+  build is archived; only the ZIP on `katsu_data` remains. Deleting a build from
+  the dashboard (**AI builder → Hapus**) removes both the ZIP and the record.
+* One build runs at a time (`BUILD` semaphore) so chat keeps answering. Builds
+  waiting for an admin (`waiting_approval`) do not block the queue — they are
+  simply idle until someone approves them.
+* Sizing: a lean website ZIP is a few KB; an `npm`/`pip` project easily reaches
+  tens of MB. `BUILD_MAX_ZIP_MB` (50) caps a single result; `BUILD_DAILY_LIMIT`
+  (5/user/24 h) caps the rate. A 4 vCPU / 8 GB box handles a handful of builds
+  per hour comfortably; a video render is the most expensive step.
+* A backend restart marks in-flight builds `failed` ("terputus karena backend
+  restart"). Users just press **Build sekarang** again — nothing is corrupted.
+* If the runner is unhealthy, builds fail fast with `sandbox tidak bisa
+  dihubungi`. `./status.sh` now prints a **Builder sandbox** line.

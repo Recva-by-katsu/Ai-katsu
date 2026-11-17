@@ -78,6 +78,13 @@ else
   printf '  %s✖%s API /healthz not responding — docker compose logs backend\n' "$Y" "$R"
 fi
 
+printf '\n%sBuilder sandbox%s\n' "$B" "$R"
+if docker compose exec -T sandbox curl -fsS --max-time 4 http://localhost:8100/health >/dev/null 2>&1; then
+  printf '  %s✔%s runner healthy — AI can build projects / render video\n' "$G" "$R"
+else
+  printf '  %s✖%s sandbox not responding — docker compose logs sandbox\n' "$Y" "$R"
+fi
+
 printf '\n%sEndpoints%s\n' "$B" "$R"
 printf '  API        https://%s/v1\n' "$API_DOMAIN"
 printf '  Dashboard  https://%s\n' "$ADMIN_DOMAIN"

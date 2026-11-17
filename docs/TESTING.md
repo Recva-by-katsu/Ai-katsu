@@ -16,7 +16,7 @@ no GPU, no UpCloud VPS, no Telegram/WhatsApp/provider credentials.**
 ```bash
 cd backend
 python3 -m pytest tests/ -q
-# 90 passed, 7 skipped (end-to-end tests are opt-in)
+# 96 passed, 7 skipped (the 7 end-to-end tests are opt-in: KATSU_SANDBOX_E2E=1)
 ```
 
 Coverage (SQLite-backed TestClient, isolated DB per run):
@@ -29,6 +29,7 @@ Coverage (SQLite-backed TestClient, isolated DB per run):
 | Chat | request validation (empty/invalid messages), provider-failure path
 | Builder | policy (auto-run / review / block), templates for website·video·script, plan parsing, background scheduling, lifecycle (queued→ready→ZIP→delete), approval pause+resume, blocked command fails build, quota 429, tenant isolation 403, cancel, download-before-ready 409, restart recovery |
 | Telegram | `/build` without link, empty prompt, job creation + acknowledgement, `/builds` listing, document sender no-op without token |
+| Sandbox console | non-admin gets `403` on `/v1/sandbox/*` |
 | Sandbox | blocked commands (docker/ssh/mount/sudo/rm -rf //proc), high-risk network installs, empty + oversized commands, output clipping, auth `401`, status payload, full job lifecycle (create → pending `409` → approve → blocked `400` → exec → log → files → ZIP → delete), high-risk gate, empty-archive `404`, traversal job id |
 | Embeddings | 384-dim vectors, list input |
 | Memory | create, list, semantic search, delete, expiry handling |

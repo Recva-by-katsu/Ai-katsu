@@ -85,7 +85,6 @@ SCP_RE = re.compile(r"[\w.\-]+@([A-Za-z0-9.\-]*[A-Za-z][A-Za-z0-9.\-]*):")
 class Verdict:
     level: str = "low"  # low | medium | high | blocked
     reasons: list[str] = field(default_factory=list)
-    appends: list[str] = field(default_factory=list)  # accepted because level == low/medium
     blocked: bool = False
     hosts: list[str] = field(default_factory=list)
 
@@ -157,7 +156,7 @@ def assess_command(cmd: str) -> Verdict:
         verdict.level = "high"
 
     try:
-        verdict.appends = shlex.split(text)[:40]
+        shlex.split(text)
     except ValueError:
         # Unbalanced quotes: not fatal, but it makes the command hard to review.
         verdict.reasons.append("kutip tidak seimbang, perintah sulit diverifikasi")
@@ -252,20 +251,6 @@ async def delete_job(job_id: str) -> bool:
     async with httpx.AsyncClient(timeout=30) as client:
         r = await client.delete(_url(f"/jobs/{job_id}"), headers=_headers())
     return r.status_code == 204
-
-
-async def write_file(job_id: str, filename: str, content: bytes) -> dict:
-    if not enabled():
-        raise SandboxError("sandbox belum aktif")
-    async with httpx.AsyncClient(timeout=120) as client:
-        r = await client.post(
-            _url(f"/jobs/{job_id}/files"),
-            files={"file": (filename, content)},
-            headers=_headers(),
-        )
-    if r.status_code >= 400:
-        raise SandboxError(f"gagal menulis file ke sandbox ({r.status_code})")
-    return r.json()
 
 
 def clip(text: str) -> tuple[str, bool]:

@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from app.database import Base, SessionLocal, engine
 from app.main import app
 from app.models import User
-from app.security import create_access_token, generate_api_key, hash_api_key, hash_password
+from app.security import create_access_token, generate_api_key, hash_password
 
 
 @pytest.fixture(scope="session", autouse=True)

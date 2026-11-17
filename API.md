@@ -611,7 +611,7 @@ outbound internet (needed to install packages), so vet what you install. See
 ```json
 {
   "status": "ok",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "uptime_seconds": 3821,
   "database": "ok",
   "ollama": "ok",
