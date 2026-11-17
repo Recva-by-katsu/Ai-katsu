@@ -177,6 +177,35 @@ jobs:
             test -x "$f" || { echo "::error::$f is not executable"; exit 1; }
           done
 
+      - name: Compose host mounts exist and are tracked in git
+        run: |
+          # A host path that is missing gets created as a *directory* by Docker,
+          # which breaks PostgreSQL initdb and the Caddy config mount. Paths that
+          # are ignored by .gitignore never reach a fresh clone at all, so check
+          # both existence and git tracking.
+          status=0
+          while IFS= read -r path; do
+            if [ ! -e "$path" ]; then
+              echo "::error file=docker-compose.yml::$path is missing on disk"
+              status=1
+            fi
+            if ! git ls-files --error-unmatch "$path" >/dev/null 2>&1 && [ -z "$(git ls-files "$path")" ]; then
+              echo "::error file=docker-compose.yml::$path is not tracked by git (check .gitignore)"
+              status=1
+            fi
+            echo "OK $path"
+          done < <(grep -oE '\./[A-Za-z0-9_./-]+' docker-compose.yml | sort -u)
+          exit $status
+
+      - name: Database bootstrap script is versioned
+        run: |
+          test -f database/init.sql || { echo "::error::database/init.sql is missing"; exit 1; }
+          git ls-files --error-unmatch database/init.sql >/dev/null 2>&1 \
+            || { echo "::error::database/init.sql is not tracked (it is probably caught by *.sql in .gitignore)"; exit 1; }
+          grep -q 'CREATE EXTENSION IF NOT EXISTS vector' database/init.sql \
+            || { echo "::error::database/init.sql must enable pgvector"; exit 1; }
+          echo "OK database/init.sql"
+
   ci-status:
     name: CI status
     runs-on: ubuntu-latest

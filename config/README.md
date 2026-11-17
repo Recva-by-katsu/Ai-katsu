@@ -6,7 +6,9 @@ Runtime configuration is environment-driven:
 * Dashboard **System Settings** — persisted in the `settings` table, overriding
   `.env` for integration credentials without a restart (secrets masked on read).
 * `deployment/Caddyfile` — reverse proxy, TLS, headers.
-* `database/init.sql` — pgvector extension bootstrap.
+* `database/init.sql` — pgvector extension bootstrap, executed once by the
+  PostgreSQL entrypoint when the data volume is created (the whole `database/`
+  directory is mounted at `/docker-entrypoint-initdb.d`).
 
 Why no static config files here?
 
