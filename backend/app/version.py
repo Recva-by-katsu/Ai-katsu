@@ -4,4 +4,4 @@
 here only (plus dashboard/package.json and API.md, which CI checks for drift).
 """
 
-__version__ = "1.0.6"
+__version__ = "1.1.0"

@@ -191,6 +191,8 @@ SECRET_KEY="$(env_get "$ENV_FILE" SECRET_KEY)"
 [[ -n "$SECRET_KEY" ]] || SECRET_KEY="$(gen_secret 32)"
 POSTGRES_PASSWORD="$(env_get "$ENV_FILE" POSTGRES_PASSWORD)"
 [[ -n "$POSTGRES_PASSWORD" ]] || POSTGRES_PASSWORD="$(gen_secret 24)"
+SANDBOX_TOKEN="$(env_get "$ENV_FILE" SANDBOX_TOKEN)"
+[[ -n "$SANDBOX_TOKEN" ]] || SANDBOX_TOKEN="$(gen_secret 32)"
 
 write_env() {
   env_set "$ENV_FILE" "$1" "$2"
@@ -211,6 +213,10 @@ write_env OLLAMA_BASE_URL "http://ollama:11434"
 write_env OLLAMA_DEFAULT_MODEL "$OLLAMA_DEFAULT_MODEL"
 write_env OLLAMA_VISION_MODEL "${OLLAMA_VISION_MODEL:-qwen2.5vl:3b}"
 write_env VISION_MAX_IMAGE_MB "10"
+write_env SANDBOX_TOKEN "$SANDBOX_TOKEN"
+write_env SANDBOX_ENABLED true
+write_env SANDBOX_REQUIRE_APPROVAL true
+write_env SANDBOX_MAX_COMMANDS_PER_DAY 60
 write_env OLLAMA_TIMEOUT 180
 write_env OLLAMA_MAX_CONCURRENT 2
 write_env OLLAMA_CONTEXT_LENGTH 4096
@@ -468,6 +474,7 @@ ${C_BOLD}${C_GREEN}KATSU AI AUTOPILOT is running.${C_RESET}
   ${C_BOLD}API base URL${C_RESET}      ${API_URL}
   ${C_BOLD}OpenAI-compatible${C_RESET} POST ${API_URL}/chat/completions
   ${C_BOLD}Admin dashboard${C_RESET}  ${ADMIN_URL}
+  ${C_BOLD}Builder & sandbox${C_RESET} ${ADMIN_URL}/builder  ${C_DIM}(AI builds projects, returns a ZIP)${C_RESET}
   ${C_BOLD}API docs${C_RESET}         ${API_URL%/v1}/docs
   ${C_BOLD}Health${C_RESET}           ${API_URL%/v1}/health
 

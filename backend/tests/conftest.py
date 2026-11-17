@@ -7,6 +7,9 @@ import sys
 os.environ["DATABASE_URL"] = "sqlite:///./test_katsu.db"
 os.environ["SECRET_KEY"] = "test-secret-key-32-chars-minimum!!"
 os.environ["APP_ENV"] = "test"
+# Sandbox endpoints need a token to be "enabled"; the runner itself is patched.
+os.environ["SANDBOX_TOKEN"] = "test-sandbox-token"
+os.environ["SANDBOX_ENABLED"] = "true"
 # Never let CI/host admin bootstrap variables change the fixture account.
 os.environ["KATSU_ADMIN_EMAIL"] = ""
 os.environ["KATSU_ADMIN_PASSWORD"] = ""

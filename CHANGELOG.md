@@ -3,6 +3,52 @@
 All notable changes to KATSU AI Autopilot. Format based on Keep a Changelog;
 versions follow Semantic Versioning.
 
+## [1.1.0] — 2026-11-16
+
+### Added
+
+- **Sandbox: the AI can build, not just talk.** A dedicated, isolated
+  `sandbox` container (Debian slim + Python 3.12, Node 22, ffmpeg, git, zip,
+  build-essential) runs commands inside `/workspace/<job_id>` and returns the
+  result as a ZIP. Endpoints: `GET /v1/sandbox/status`,
+  `POST /v1/sandbox/jobs`, `POST /v1/sandbox/jobs/{id}/approve`,
+  `POST /v1/sandbox/jobs/{id}/exec`, `GET /v1/sandbox/jobs/{id}/files`,
+  `GET /v1/sandbox/jobs/{id}/archive` (ZIP download), `DELETE /v1/sandbox/jobs/{id}`.
+- **Command vetting before execution.** `backend/app/services/sandbox.py`
+  classifies every command: container/host escape, privilege escalation, SSH,
+  mount, `/proc`/`/sys` access and writes to `/etc` are **blocked**; network
+  installs (`pip`/`npm`/`apt`), `git clone`, downloads and unknown hosts are
+  **high risk** and require an approved job; everything else is low/medium. The
+  runner enforces the same blocklist independently (defence in depth).
+- **Approval gate, quotas and audit.** Jobs start `pending` and must be
+  approved (`SANDBOX_REQUIRE_APPROVAL=true`); commands are limited to
+  `SANDBOX_MAX_COMMANDS_PER_DAY` (60) per admin with a 120 s default / 600 s
+  maximum timeout, 200 KB captured output and 25 MB uploads; every create /
+  approve / exec / blocked / archive / delete lands in the audit log.
+- **Dashboard → Builder & sandbox.** Runner status and tool inventory
+  (python/node/npm/ffmpeg/git/zip), job list, live command console with risk and
+  exit-code badges, one-click presets (static site, Python venv, npm project,
+  ffmpeg render) and a **Download ZIP** button.
+- **`sandbox/smoke_test.py`** — end-to-end assertions against a live runner
+  (auth gate, project build, upload, traversal refusal, blocked commands,
+  timeout, ZIP round trip, cleanup), wired into a new CI job that also proves
+  the container runs non-root and bind-mounts nothing from the host.
+
+### Notes / limits
+
+- The sandbox is **not** a security boundary against a hostile operator — it is
+  an admin-only tool that keeps AI-generated build steps away from the host,
+  database and application secrets. It has outbound network access (needed for
+  `pip`/`npm`/`git`), so treat installed packages like any other dependency.
+- **ffmpeg is installed and can produce `.mp4`/`.webm`/`.mp3` files inside the
+  sandbox**, but this release does not transcribe existing audio/video (that
+  still needs a speech model).
+- Generated builds commonly exceed 25 MB with `node_modules`; delete what you do
+  not need (`rm -rf node_modules`) before downloading, or the archive returns a
+  413 above `SANDBOX_MAX_ARCHIVE_MB` (500 MB).
+- The image is ~1 GB and is built on first `docker compose up`; on a fresh VPS
+  allow a few minutes.
+
 ## [1.0.6] — 2026-11-17
 
 ### Added

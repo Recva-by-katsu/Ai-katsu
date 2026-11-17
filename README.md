@@ -43,13 +43,14 @@ HTTPS with Caddy and prints your API URL, dashboard URL and initial API key.
 | **OpenAI-compatible API** | `POST /v1/chat/completions` (stream + non-stream), `GET /v1/models`, `POST /v1/embeddings`, `GET /v1/usage`, `GET /v1/health` |
 | **Persistent memory** | Per-user facts, preferences, project context, summaries; semantic search, export, expiry, retention limits |
 | **RAG knowledge base** | PDF / TXT / DOCX / MD / HTML ingestion, chunking, embeddings, tenant-isolated vector search with citations |
+| **Builder sandbox** | Isolated container (Python, Node, ffmpeg, git) where the AI builds a project or renders video and returns it as a **ZIP**; commands are vetted, approval-gated, quota-limited and audited |
 | **Vision** | OpenAI `image_url` content parts → local multimodal model (auto-routed, base64 only, 10 MB cap); Playground page for testing |
 | **Skills** | Named system prompts (per-user or global) attachable per request with `"skill": "name"`; managed from Dashboard → Skills, also used by Telegram/WhatsApp via the `default` skill |
 | **Autonomous research** | RSS/docs/news sources, SSRF-safe fetching, prompt-injection sanitising, dedupe, approval-gated indexing — **never** touches model weights |
 | **Fine-tuning workflow** | JSONL dataset import/validation/export, LoRA/QLoRA job configs, external GPU handoff, artifact registry |
 | **Multi-user auth** | Super admin / admin / user roles, hashed API keys (`sk-katsu-…`), rotation, expiry, daily/monthly quotas, audit log |
 | **Chat integrations** | Official Telegram Bot API webhook + WhatsApp Cloud API webhook with opt-in handling and account linking |
-| **Admin dashboard** | 15 responsive dark-mode pages, every control wired to a real endpoint |
+| **Admin dashboard** | 16 responsive dark-mode pages, every control wired to a real endpoint |
 | **Installer & ops** | Idempotent `install.sh`, `update.sh`, `backup.sh`, `restore.sh`, `status.sh`, `uninstall.sh`, controlled `deployment/deploy.sh` |
 | **Security** | HTTPS via Caddy, bcrypt passwords, SHA-256 key hashes, encrypted provider secrets, rate limits, SSRF guards, tenant isolation, only 22/80/443 exposed |
 | **CI** | GitHub Actions: lint, tests, dashboard build, Docker build, dependency audit, secret scan, shell validation |
@@ -129,7 +130,8 @@ Complete endpoint reference with request/response examples:
 ```
 .
 ├── backend/            FastAPI app, services, routers, workers, tests, Alembic
-├── dashboard/          React + Vite admin UI (15 pages) and nginx image
+├── sandbox/            isolated build runner (Dockerfile, runner.py, smoke test)
+├── dashboard/          React + Vite admin UI (16 pages) and nginx image
 ├── installer/          installer helper modules (common, wizard, cloudflare)
 ├── deployment/         Caddyfile + controlled deploy script
 ├── database/           PostgreSQL/pgvector init SQL
@@ -162,6 +164,9 @@ Key knobs:
 | `RESEARCH_REQUIRE_APPROVAL` | `true` | admin approves new knowledge |
 | `MEMORY_RETENTION_DAYS` | `90` | memory expiry |
 | `BACKUP_RETENTION_DAYS` | `7` | local backup retention |
+| `SANDBOX_TOKEN` | generated | shared secret between backend and the sandbox runner; empty disables the sandbox |
+| `SANDBOX_REQUIRE_APPROVAL` | `true` | jobs must be approved before commands run |
+| `SANDBOX_MAX_COMMANDS_PER_DAY` | `60` | per-admin daily command budget |
 
 ## Operations
 
@@ -188,13 +193,14 @@ Read the full threat model and hardening guide: **[SECURITY.md](SECURITY.md)**.
 
 ## Testing status
 
-- **Executed:** 37 backend API tests (`pytest`, also re-run with the pinned
+- **Executed:** 58 backend API tests (`pytest`, also re-run with the pinned
   dependency set on Python 3.12 in CI), dashboard production build, live HTTP
   smoke of the API, Alembic baseline on an empty database, shell syntax checks.
 - **Executed in CI:** both Docker images build, the backend container boots and
-  answers `/healthz` + `/health` + `/openapi.json` as a non-root user, and the
-  dashboard container serves the SPA.
-- **Not executed in this environment:** full Compose bring-up of all seven
+  answers `/healthz` + `/health` + `/openapi.json` as a non-root user, the
+  dashboard container serves the SPA, and the sandbox image is built, booted and
+  smoke-tested (non-root, no host bind mounts, ZIP round trip).
+- **Not executed in this environment:** full Compose bring-up of all eight
   services, real Ollama generation, live Telegram/WhatsApp delivery, Let's
   Encrypt issuance, restore on a fresh VPS — no Docker daemon on the build host,
   no model runtime and no provider credentials were available.

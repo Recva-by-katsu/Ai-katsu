@@ -487,3 +487,48 @@ tbody tr:last-child td { border-bottom: none; }
 .bubble.assistant { align-self: flex-start; background: var(--bg-elev); }
 .chat-img { display: block; max-width: 100%; border-radius: 10px; margin-top: 8px; }
 .chat-thumb { width: 54px; height: 54px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+
+/* ------------------------------------------------------ builder / sandbox -- */
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+.tool-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 0.78rem;
+}
+.tool-chip strong { text-transform: capitalize; }
+.tool-chip span { color: var(--text-faint); font-family: var(--mono); font-size: 0.72rem; word-break: break-word; }
+.tool-chip span.warn { color: var(--warn); }
+tr.selected td { background: var(--surface-3); }
+
+.console {
+  background: #0b0f14;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  max-height: 340px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+.console-entry + .console-entry { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.console-cmd { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; color: var(--text); }
+.console-cmd .prompt { color: var(--ok); }
+.console-meta { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
+.console-out {
+  margin: 6px 0 0;
+  padding: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-dim);
+  background: transparent;
+}
+.console-out.err { color: var(--err); }

@@ -15,6 +15,7 @@ to verify them, and the known limitations.
 | `22` — SSH (restrict to your IP) | Ollama (11434) |
 | | research worker (no listener) |
 | | backend/dashboard (internal `expose` only) |
+| | sandbox runner (8100, internal only, token auth) |
 
 Only Caddy publishes ports. All other services use Docker's internal network and
 `expose`, so `docker compose ps` shows no host port for the database, cache,
@@ -185,7 +186,50 @@ Remaining recommendations for production:
 
 ---
 
-## 10. Spending safety
+## 10. Sandbox (AI build/execute runner)
+
+The builder is the only place where AI-produced commands are executed. It is a
+separate container, and the controls are deliberately layered:
+
+* **No shared state.** The runner has no mount of the host filesystem, the
+  Docker socket, `katsu_data` (app data) or the database. It receives
+  `SANDBOX_TOKEN` and a private named volume at `/workspace`; the backend is the
+  only caller. No port is published to the host.
+* **Two independent vetting passes.** `backend/app/services/sandbox.py`
+  classifies each command (`blocked` / `high` / `medium` / `low`) and
+  `sandbox/runner.py` re-checks a deny list before executing. A command that
+  reaches `execve` was approved by both.
+* **Blocked outright:** `docker`/`podman`, `mount`, `systemctl`, `ssh`/`scp`,
+  `sudo`/`su`, `nsenter`/`unshare`, kernel modules, firewall tools,
+  `/proc` `/sys` `/dev`, writes to `/etc`, `chmod/chown … /`, user management,
+  `crontab`, `rm -rf /`.
+* **Approval gate.** `SANDBOX_REQUIRE_APPROVAL=true` means a job is `pending`
+  until an admin approves it; no command runs before that, and high-risk
+  commands (package installs, clones, downloads, unknown hosts) are refused
+  while the job is pending.
+* **Quotas and limits.** 60 commands/day/admin, 1–600 s timeout (process group
+  killed on timeout, so background children die too), 200 KB captured output,
+  25 MB uploads, 500 MB archive cap, 2 parallel executions.
+* **No path escapes.** Job ids are `[A-Za-z0-9_-]{1,64}` and resolved under
+  `/workspace`; uploads are reduced to their basename; archives skip symlinks.
+* **Audit trail.** `sandbox.job.create`, `sandbox.job.approve`, `sandbox.exec`,
+  `sandbox.exec.blocked`, `sandbox.exec.error`, `sandbox.archive`,
+  `sandbox.job.delete` are written to `audit_logs` with actor and IP.
+* **Non-root.** The container runs as `uid 10002`; CI asserts this plus "no host
+  bind mounts" on every PR.
+
+Known limitation, stated plainly: the runner **has outbound network access**
+because the operator authorised installing packages and pulling tools from
+GitHub/PyPI/npm. That is a supply-chain surface, not a container escape: vet
+what a job installs and prefer pinned versions. Egress filtering by hostname is
+not implemented (Docker `internal` networks would also break installs); if you
+need it, put the sandbox behind an HTTP proxy.
+`SANDBOX_ALLOW_HOSTS` marks unknown hosts as high risk in the backend review,
+which is a policy signal, not a network control.
+
+---
+
+## 11. Spending safety
 
 * `cost_per_1k_input/output` per provider feed `estimated_cost` on every usage
   record; the dashboard shows totals and daily series.
@@ -198,7 +242,7 @@ Remaining recommendations for production:
 
 ---
 
-## 11. What was verified vs. reviewed
+## 12. What was verified vs. reviewed
 
 Verified by automated tests / build:
 
@@ -211,6 +255,10 @@ Verified by automated tests / build:
 * Tenant isolation in memory and knowledge list/search paths.
 * Secret masking in settings API; masked writes do not overwrite secrets.
 * WhatsApp verification token rejection (`403`) and opt-in webhook handling.
+* Sandbox vetting: dangerous commands blocked, network installs gated by
+  approval, invalid job ids rejected, empty workspace `404`, ZIP round trip.
+* Sandbox container runs non-root (`uid 10002`) and bind-mounts no host path
+  (CI job `sandbox-image`).
 * No secrets tracked in git (CI check).
 
 Reviewed but **not** executed in the build environment (see
@@ -220,7 +268,7 @@ restore on a real VPS.
 
 ---
 
-## 12. Reporting a vulnerability
+## 13. Reporting a vulnerability
 
 Do not open a public issue with exploit details. Contact the repository owner
 privately with reproduction steps, affected version/commit, and impact. Expect

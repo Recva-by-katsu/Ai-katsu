@@ -52,6 +52,7 @@ backend/app/
 | `research_runs` | run status, sources checked, documents added |
 | `datasets`, `training_jobs` | fine-tuning workflow + LoRA/QLoRA configs |
 | `telegram_links`, `whatsapp_links` | chat id → KATSU user, opt-in state |
+| `sandbox_jobs`, `sandbox_commands` | build workspace per admin + every executed command with risk/exit code/output |
 | `audit_logs` | actor, action, detail, IP |
 | `settings` | dashboard-managed overrides (masked on read) |
 
@@ -115,6 +116,28 @@ React 18 + Vite, single-page, dark theme, responsive. JWT in `localStorage`,
 `fetch` wrapper injects the bearer token; nginx proxies `/v1` to the backend so
 the browser only talks to its own origin (no CORS or localhost assumptions).
 Every page performs real API calls — there are no mock controls.
+
+## 7a. Builder sandbox (v1.1.0)
+
+```
+dashboard ──POST /v1/sandbox/jobs/{id}/exec──► backend
+                                                │ 1. assess_command()  → blocked / high / medium / low
+                                                │ 2. approval gate + daily quota + audit
+                                                ▼
+                                     sandbox runner (own container)
+                                       │ token auth, deny-list, timeout, semaphore
+                                       ▼
+                                     /workspace/<job_id>  ──► GET .../archive → ZIP
+```
+
+* One container, one volume, no shared database or host mount. It exists so the
+  AI can build real artifacts (site, script, rendered video) and ship them as a
+  ZIP instead of only describing them.
+* Vetting is duplicated on purpose: backend classification is the policy the
+  operator sees (and can be reviewed in logs), the runner's deny list is the
+  last line before `subprocess`.
+* Build artefacts stay on the sandbox volume until downloaded or deleted;
+  `SANDBOX_MAX_ARCHIVE_MB` (500 MB) bounds the download.
 
 ## 8. Why these choices for 4 vCPU / 8 GB / no GPU
 

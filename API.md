@@ -34,8 +34,9 @@ Human-friendly entry points (not part of the JSON API):
 11. [Admin: fine-tuning](#admin-fine-tuning)
 12. [Admin: settings, logs, backup](#admin-settings-logs-backup)
 13. [Messaging integrations](#messaging-integrations)
-14. [Health](#health)
-15. [Errors & limits](#errors--limits)
+14. [Sandbox (build & ship a ZIP)](#sandbox-build--ship-a-zip)
+15. [Health](#health)
+16. [Errors & limits](#errors--limits)
 
 ---
 
@@ -431,6 +432,95 @@ See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
 
 ---
 
+## Sandbox (build & ship a ZIP)
+
+Admin-only. The AI builds projects (static sites, Python/Node packages, video
+renders) inside a separate container and hands the workspace back as a ZIP.
+Every command is vetted **before** it runs; blocked commands never reach the
+runner. Event log: `audit_logs` actions `sandbox.*`.
+
+### GET /sandbox/status
+
+Runner health, tool inventory and active limits.
+
+```json
+{
+  "enabled": true, "runner": "ok",
+  "tools": {"python": "Python 3.12.8", "node": "v22.x", "npm": "10.x",
+            "ffmpeg": "ffmpeg version 5.1", "git": "git version 2.39", "zip": "..."},
+  "require_approval": true, "default_timeout": 120, "max_timeout": 600,
+  "max_commands_per_day": 60,
+  "allow_hosts": ["github.com", "pypi.org", "registry.npmjs.org", "..."]
+}
+```
+
+### POST /sandbox/jobs
+
+```bash
+curl -s https://<API_DOMAIN>/v1/sandbox/jobs \
+  -H "Authorization: Bearer $KATSU_ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"title":"Company profile","goal":"static site 3 halaman"}'
+```
+
+Returns the job (`id`, `title`, `goal`, `status`). With
+`SANDBOX_REQUIRE_APPROVAL=true` the status is `pending`.
+
+### POST /sandbox/jobs/{id}/approve
+
+Marks the job `approved`. Required before **any** command runs while the gate is
+enabled.
+
+### POST /sandbox/jobs/{id}/exec
+
+```bash
+curl -s https://<API_DOMAIN>/v1/sandbox/jobs/<JOB_ID>/exec \
+  -H "Authorization: Bearer $KATSU_ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"cmd":"mkdir -p site && printf \"<h1>Hi</h1>\" > site/index.html","timeout":60}'
+```
+
+```json
+{"id":"…","exit_code":0,"stdout":"","stderr":"","duration_ms":14,
+ "risk":"low","reasons":["tidak ada pola berisiko"],"truncated":false,
+ "timeout_seconds":60}
+```
+
+Vetting rules:
+
+| Level | Examples | Result |
+| --- | --- | --- |
+| `blocked` | `docker`, `mount`, `ssh`, `sudo`, `systemctl`, `/proc`, `/sys`, writes to `/etc`, `rm -rf /` | `400` — never runs |
+| `high` | `pip install`, `npm install`, `apt install`, `git clone`, `curl`/`wget`, `curl … \| bash`, host outside `SANDBOX_ALLOW_HOSTS` | needs an `approved` job, otherwise `409` |
+| `medium` | `ffmpeg`, `npx`/`vite`, `zip`/`tar` | runs (needs approval while the gate is on) |
+| `low` | everything else | runs |
+
+Other limits: `timeout` 1–600 s (default `SANDBOX_DEFAULT_TIMEOUT`), 200 KB
+captured output per command, 25 MB uploads, `SANDBOX_MAX_COMMANDS_PER_DAY`
+commands per admin per rolling 24 h (`429` past that), runner concurrency 2
+(`409` "sandbox sibuk" when saturated).
+
+### GET /sandbox/jobs/{id}/files
+
+`{"job":"…","count":2,"files":[{"path":"site/index.html","bytes":14}]}`
+
+### GET /sandbox/jobs/{id}/archive
+
+Returns `application/zip` with the whole workspace (symlinks skipped, 500 MB
+uncompressed cap → `413`, empty workspace → `404`). This is the deliverable:
+download it, unzip, and the site/script/video is there.
+
+### DELETE /sandbox/jobs/{id}
+
+Wipes the workspace in the container and deletes the job plus its command log
+(`204`). Files that were never downloaded are gone.
+
+### Isolation notes
+
+The runner container has **no** access to the host filesystem, the Docker
+socket, the database or the application secrets — it receives only
+`SANDBOX_TOKEN` and a private volume mounted at `/workspace`. It does have
+outbound internet (needed to install packages), so vet what you install. See
+[SECURITY.md](SECURITY.md#10-sandbox-ai-buildexecute-runner).
+
 ## Health
 
 ### GET /health (no `/v1`, no auth)
@@ -438,7 +528,7 @@ See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
 ```json
 {
   "status": "ok",
-  "version": "1.0.6",
+  "version": "1.1.0",
   "uptime_seconds": 3821,
   "database": "ok",
   "ollama": "ok",
