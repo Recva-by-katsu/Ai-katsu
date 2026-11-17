@@ -52,6 +52,7 @@ backend/app/
 | `research_runs` | run status, sources checked, documents added |
 | `datasets`, `training_jobs` | fine-tuning workflow + LoRA/QLoRA configs |
 | `telegram_links`, `whatsapp_links` | chat id → KATSU user, opt-in state |
+| `sandbox_jobs`, `sandbox_commands` | build workspace per admin + every executed command with risk/exit code/output |
 | `audit_logs` | actor, action, detail, IP |
 | `settings` | dashboard-managed overrides (masked on read) |
 
@@ -116,6 +117,28 @@ React 18 + Vite, single-page, dark theme, responsive. JWT in `localStorage`,
 the browser only talks to its own origin (no CORS or localhost assumptions).
 Every page performs real API calls — there are no mock controls.
 
+## 7a. Builder sandbox (v1.1.0)
+
+```
+dashboard ──POST /v1/sandbox/jobs/{id}/exec──► backend
+                                                │ 1. assess_command()  → blocked / high / medium / low
+                                                │ 2. approval gate + daily quota + audit
+                                                ▼
+                                     sandbox runner (own container)
+                                       │ token auth, deny-list, timeout, semaphore
+                                       ▼
+                                     /workspace/<job_id>  ──► GET .../archive → ZIP
+```
+
+* One container, one volume, no shared database or host mount. It exists so the
+  AI can build real artifacts (site, script, rendered video) and ship them as a
+  ZIP instead of only describing them.
+* Vetting is duplicated on purpose: backend classification is the policy the
+  operator sees (and can be reviewed in logs), the runner's deny list is the
+  last line before `subprocess`.
+* Build artefacts stay on the sandbox volume until downloaded or deleted;
+  `SANDBOX_MAX_ARCHIVE_MB` (500 MB) bounds the download.
+
 ## 8. Why these choices for 4 vCPU / 8 GB / no GPU
 
 * One small Q4 model (1.5B) keeps generation responsive while leaving RAM for
@@ -126,3 +149,10 @@ Every page performs real API calls — there are no mock controls.
 * Postgres + Redis are constrained with explicit CPU/memory limits and the cache
   uses an LRU policy.
 * CPU-only: no CUDA base images, no GPU drivers, no model sharding.
+
+## Skills (v1.0.5)
+
+`skills` stores a named system prompt `(name, system_prompt, temperature, user_id, is_enabled)`.
+`user_id` NULL marks a global skill. `POST /v1/chat/completions` resolves the
+requested skill and prepends its prompt as a `system` message before RAG
+context; Telegram/WhatsApp fall back to the skill named `default`.

@@ -130,6 +130,44 @@ jobs:
           curl -fsS http://localhost:18080/ | head -n 5
           docker rm -f katsu-dashboard-ci
 
+  sandbox-image:
+    name: Sandbox runner image & isolation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install smoke-test client
+        run: pip install httpx==0.28.1
+      - name: Build sandbox image
+        run: docker build -t katsu-sandbox:ci ./sandbox
+      - name: Boot runner and run smoke test
+        run: |
+          docker run -d --name katsu-sandbox-ci \
+            -e SANDBOX_TOKEN=ci-sandbox-token \
+            --security-opt no-new-privileges:true \
+            -p 18100:8100 katsu-sandbox:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:18100/health; then ready=1; break; fi
+            sleep 2
+          done
+          if [[ "${ready:-0}" != "1" ]]; then docker logs katsu-sandbox-ci; exit 1; fi
+          python3 sandbox/smoke_test.py http://localhost:18100 ci-sandbox-token
+      - name: Assert non-root and no host mounts
+        run: |
+          set -euo pipefail
+          uid=$(docker exec katsu-sandbox-ci id -u)
+          echo "container uid: $uid"
+          test "$uid" != "0" || { echo "::error::sandbox runs as root"; exit 1; }
+          echoes=$(docker exec katsu-sandbox-ci sh -c 'test -w /workspace && echo workspace-writable')
+          test "$echoes" = "workspace-writable"
+          binds=$(docker inspect katsu-sandbox-ci --format '{{range .Mounts}}{{.Type}} {{.Source}} {{.Destination}}{{"\n"}}{{end}}')
+          echo "$binds"
+          if echo "$binds" | grep -q '^bind '; then echo "::error::sandbox must not bind-mount host paths"; exit 1; fi
+          docker logs katsu-sandbox-ci 2>&1 | tail -n 20
+          docker rm -f katsu-sandbox-ci
+
   security-audit:
     name: Dependency & secret scan
     runs-on: ubuntu-latest

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 from typing import AsyncGenerator
 
@@ -23,6 +25,82 @@ def _count_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
+def message_text(message: dict) -> str:
+    """Plain text of a message, whether content is a string or OpenAI parts."""
+    content = message.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(
+            (p.get("text") or "") for p in content
+            if isinstance(p, dict) and p.get("type") == "text"
+        )
+    return ""
+
+
+def has_images(messages: list[dict]) -> bool:
+    for m in messages:
+        content = m.get("content")
+        if isinstance(content, list) and any(
+            isinstance(p, dict) and p.get("type") in ("image_url", "image") for p in content
+        ):
+            return True
+    return False
+
+
+def _image_to_base64(url: str, max_mb: int) -> str:
+    """data: URL -> raw base64. Remote URLs are refused (SSRF surface)."""
+    if not url:
+        raise ProviderError("Empty image URL")
+    if url.startswith("data:"):
+        header, _, payload = url.partition(",")
+        if "base64" not in header:
+            raise ProviderError("Only base64 data URLs are supported for images")
+        try:
+            raw = base64.b64decode(payload, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ProviderError(f"Invalid base64 image: {exc}") from exc
+        if len(raw) > max_mb * 1024 * 1024:
+            raise ProviderError(f"Image larger than {max_mb} MB")
+        return payload
+    raise ProviderError(
+        "Image URLs must be base64 data URLs (data:image/png;base64,...). "
+        "Fetching arbitrary URLs is disabled for SSRF safety."
+    )
+
+
+def to_ollama_messages(messages: list[dict], max_image_mb: int = 10) -> list[dict]:
+    """Convert OpenAI-style messages (text or parts) to Ollama's format.
+
+    Ollama expects ``{"role", "content", "images": [base64, ...]}`` per message.
+    """
+    out: list[dict] = []
+    for m in messages:
+        content = m.get("content")
+        if isinstance(content, list):
+            texts: list[str] = []
+            images: list[str] = []
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                ptype = part.get("type")
+                if ptype == "text":
+                    texts.append(part.get("text") or "")
+                elif ptype in ("image_url", "image"):
+                    ref = part.get("image_url")
+                    url = ref.get("url") if isinstance(ref, dict) else ref
+                    if not url and isinstance(part.get("image"), str):
+                        url = part["image"]
+                    images.append(_image_to_base64(url or "", max_image_mb))
+            msg: dict = {"role": m.get("role", "user"), "content": "\n".join(texts)}
+            if images:
+                msg["images"] = images
+            out.append(msg)
+        else:
+            out.append({"role": m.get("role", "user"), "content": content or ""})
+    return out
+
+
 class OllamaAdapter:
     def __init__(self, base_url: str | None = None, model: str | None = None):
         self.base_url = (base_url or settings.ollama_base_url).rstrip("/")
@@ -33,7 +111,7 @@ class OllamaAdapter:
         model = model or self.model
         payload = {
             "model": model,
-            "messages": messages,
+            "messages": to_ollama_messages(messages, settings.vision_max_image_mb),
             "stream": False,
             "options": {"temperature": temperature, "num_ctx": settings.ollama_context_length},
         }
@@ -46,7 +124,7 @@ class OllamaAdapter:
         eval_count = data.get("eval_count", 0)
         return {
             "content": content,
-            "prompt_tokens": prompt_eval or sum(_count_tokens(m.get("content", "")) for m in messages),
+            "prompt_tokens": prompt_eval or sum(max(1, _count_tokens(message_text(m))) for m in messages),
             "completion_tokens": eval_count or _count_tokens(content),
             "model": model,
             "provider": "ollama",
@@ -57,7 +135,7 @@ class OllamaAdapter:
         model = model or self.model
         payload = {
             "model": model,
-            "messages": messages,
+            "messages": to_ollama_messages(messages, settings.vision_max_image_mb),
             "stream": True,
             "options": {"temperature": temperature, "num_ctx": settings.ollama_context_length},
         }

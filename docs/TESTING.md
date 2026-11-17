@@ -16,7 +16,7 @@ no GPU, no UpCloud VPS, no Telegram/WhatsApp/provider credentials.**
 ```bash
 cd backend
 python3 -m pytest tests/ -q
-# 29 passed, 1 warning
+# 58 passed, 1 warning
 ```
 
 Coverage (SQLite-backed TestClient, isolated DB per run):
@@ -26,7 +26,8 @@ Coverage (SQLite-backed TestClient, isolated DB per run):
 | Health & root | `/health`, `/healthz`, `/` returns HTML (not a file), `/v1` + `/v1/` redirect to `/docs`, `/health` version matches `app/version.py` |
 | Auth | login success, login failure, unauthorized `401`, admin seeding |
 | Models | OpenAI-compatible `/v1/models` incl. `auto` |
-| Chat | request validation (empty/invalid messages), provider-failure path |
+| Chat | request validation (empty/invalid messages), provider-failure path
+| Sandbox | blocked commands (docker/ssh/mount/sudo/rm -rf //proc), high-risk network installs, empty + oversized commands, output clipping, auth `401`, status payload, full job lifecycle (create → pending `409` → approve → blocked `400` → exec → log → files → ZIP → delete), high-risk gate, empty-archive `404`, traversal job id |
 | Embeddings | 384-dim vectors, list input |
 | Memory | create, list, semantic search, delete, expiry handling |
 | Knowledge | upload → chunk → search, unsupported type `400`, empty/oversized rejection, tenant access |
@@ -38,6 +39,9 @@ Coverage (SQLite-backed TestClient, isolated DB per run):
 | Migrations | `alembic upgrade head` on an empty database creates all 15 tables |
 | Messaging | Telegram webhook `200`, WhatsApp verify `403`, opt-in creates pending link, link listing, `/admin/telegram/status` explains a missing token without calling Telegram |
 | Backup | JSON export schema/headers |
+| Skills | CRUD, duplicate-name `409`, empty prompt `400`, chat injects the skill system prompt + temperature override, unknown skill `404` |
+| Vision | OpenAI `image_url` parts → Ollama `images` (raw base64), remote URLs refused, `auto` switches to the vision model, `/v1/models` exposes it |
+| Archives | `.zip` upload indexes every supported member (2 documents, searchable), archives with no supported files → `422` |
 | Rate limiting | forwarded client IP used as the limiter key (proxy-aware) |
 
 ### 1.2 Lint
@@ -157,7 +161,9 @@ Run logs: `Actions` tab on the pull request.
 
 | Item | Why not run | How to verify on your VPS |
 | --- | --- | --- |
-| Full `docker compose up` (all 7 services) | No Docker daemon in the build sandbox; CI boots only the backend/dashboard images individually | `docker compose build && docker compose up -d` then `./status.sh` |
+| Full `docker compose up` (all 8 services) | No Docker daemon in the build sandbox; CI boots only the backend/dashboard images individually | `docker compose build && docker compose up -d` then `./status.sh` |
+| Sandbox image inside Compose | CI builds the image, boots it, runs `sandbox/smoke_test.py` (build → upload → blocked commands → timeout → ZIP → cleanup) and asserts non-root + no bind mounts; the full Compose wiring (backend ↔ sandbox over the internal network) is only exercised on the VPS | `docker compose up -d sandbox backend` then Dashboard → Builder & sandbox → create job → approve → `echo hi` → Download ZIP |
+| ffmpeg render inside the sandbox | No ffmpeg in the build sandbox (image installs it; CI asserts presence via `/health`) | Job → `ffmpeg -y -f lavfi -i testsrc=size=640x360:rate=25 -t 3 -pix_fmt yuv420p demo.mp4` → ZIP |
 | Real local inference (Ollama) | No Ollama runtime / model weights available | `./scripts/katsu pull qwen2.5:1.5b` then `bash tests/smoke.sh` |
 | External provider call | No provider API keys | Dashboard → Providers → add + **Test**, then chat with `model` set explicitly |
 | Provider fallback under failure | Needs two live providers | Add provider A (wrong key) + B (valid), priority 1/2, expect B to answer |

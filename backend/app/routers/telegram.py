@@ -93,7 +93,13 @@ async def telegram_webhook(request: Request, db: Session = Depends(get_db)):
     history = history[-10:]
     _conversations[tg_id] = history
     try:
-        result = await route_chat(db, history, model="auto", user_id=user.id)
+        from .skills import default_skill_prompt
+
+        prompt = default_skill_prompt(db, user)
+        payload_messages = history
+        if prompt:
+            payload_messages = [{"role": "system", "content": prompt}] + history
+        result = await route_chat(db, payload_messages, model="auto", user_id=user.id)
         reply = result["content"]
         history.append({"role": "assistant", "content": reply})
         _conversations[tg_id] = history[-10:]

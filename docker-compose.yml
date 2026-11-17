@@ -9,6 +9,7 @@ x-app-env: &app-env
   REDIS_URL: redis://redis:6379/0
   OLLAMA_BASE_URL: http://ollama:11434
   KATSU_DATA_DIR: /app/data
+  SANDBOX_URL: http://sandbox:8100
 
 services:
   backend:
@@ -118,6 +119,33 @@ services:
           cpus: "2.0"
           memory: 3G
 
+  # Isolated build/execute runner. The AI uses it to generate projects, render
+  # video and hand results back as a ZIP. No published ports, no host mounts, no
+  # database credentials: it only receives its own token and a private volume.
+  sandbox:
+    build: ./sandbox
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN:-}
+      SANDBOX_CONCURRENCY: "2"
+      SANDBOX_MAX_OUTPUT_BYTES: "200000"
+    volumes:
+      - katsu_sandbox:/workspace
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8100/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
   research-worker:
     build: ./backend
     command: python -m app.workers.research_worker
@@ -158,3 +186,4 @@ volumes:
   caddy_data:
   caddy_config:
   katsu_data:
+  katsu_sandbox:

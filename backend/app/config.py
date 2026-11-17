@@ -29,6 +29,25 @@ class Settings(BaseSettings):
     ollama_timeout: float = 120.0
     ollama_max_concurrent: int = 2
     ollama_context_length: int = 4096
+    # Vision model used automatically when a request contains images and the
+    # client asked for "auto". Pull it with: docker compose exec ollama ollama pull qwen2.5vl:3b
+    ollama_vision_model: str = "qwen2.5vl:3b"
+    vision_max_image_mb: int = 10
+
+    # Sandbox (container-based code execution for coding/video/zip tasks)
+    sandbox_url: str = "http://sandbox:8100"
+    sandbox_token: str = ""
+    sandbox_enabled: bool = True
+    sandbox_require_approval: bool = True
+    sandbox_default_timeout: int = 120
+    sandbox_max_timeout: int = 600
+    sandbox_max_commands_per_day: int = 60
+    sandbox_allow_hosts: list[str] = Field(
+        default=[
+            "github.com", "codeload.github.com", "raw.githubusercontent.com",
+            "pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
+        ]
+    )
 
     external_default_base_url: str = "https://api.openai.com/v1"
     external_timeout: float = 60.0

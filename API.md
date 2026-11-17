@@ -34,8 +34,9 @@ Human-friendly entry points (not part of the JSON API):
 11. [Admin: fine-tuning](#admin-fine-tuning)
 12. [Admin: settings, logs, backup](#admin-settings-logs-backup)
 13. [Messaging integrations](#messaging-integrations)
-14. [Health](#health)
-15. [Errors & limits](#errors--limits)
+14. [Sandbox (build & ship a ZIP)](#sandbox-build--ship-a-zip)
+15. [Health](#health)
+16. [Errors & limits](#errors--limits)
 
 ---
 
@@ -181,6 +182,25 @@ highest-priority provider. Usage and estimated cost are recorded for every call.
 
 ---
 
+## Vision (images)
+
+Send OpenAI-style content parts; when `model` is `auto` the router switches to
+the configured vision model (`OLLAMA_VISION_MODEL`, default `qwen2.5vl:3b`):
+
+```bash
+curl -s https://<API_DOMAIN>/v1/chat/completions \
+  -H "Authorization: Bearer $KATSU_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model":"auto","messages":[{"role":"user","content":[
+        {"type":"text","text":"apa isi gambar ini?"},
+        {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,..."}}]}]}'
+```
+
+Rules: images must be base64 `data:` URLs (remote URLs are refused to block
+SSRF), max 10 MB each (`VISION_MAX_IMAGE_MB`), supported formats are whatever
+the vision model accepts (JPEG/PNG/WebP). Text-only requests keep using the
+default model. Pull the model once:
+`docker compose exec ollama ollama pull qwen2.5vl:3b`.
+
 ## Embeddings
 
 ### POST /embeddings
@@ -233,9 +253,47 @@ per user — no cross-tenant reads.
 
 ---
 
+## Skills (reusable system prompts)
+
+A skill is a named system prompt with an optional temperature override. Attach
+it to any chat request with `"skill": "<name or id>"`; the prompt is prepended
+as a `system` message (before any RAG context) and its temperature wins over the
+request value when set. Global skills (`user_id` NULL, admin-created) are shared
+with every tenant.
+
+### GET /skills
+List the caller's skills plus global ones.
+
+### POST /skills
+```json
+{"name": "katsu-assistant", "description": "Asisten umum",
+ "system_prompt": "Kamu adalah Katsu AI…", "temperature": 0.4, "is_global": false}
+```
+`409` when the name already exists, `400` when name/prompt is empty or the prompt
+exceeds 8000 characters, `403` when a non-admin tries `is_global: true`.
+
+### PATCH /skills/{id} · DELETE /skills/{id}
+Update fields (`name`, `description`, `system_prompt`, `temperature`,
+`is_enabled`) or delete. Tenants can only touch their own skills; admins can
+manage all of them.
+
+### Using a skill
+```bash
+curl -s https://<API_DOMAIN>/v1/chat/completions \
+  -H "Authorization: Bearer $KATSU_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model":"auto","skill":"katsu-assistant","messages":[{"role":"user","content":"Halo"}]}'
+```
+`404` for an unknown skill, `400` when the skill is disabled. Telegram and
+WhatsApp automatically use the enabled skill named `default` when it exists.
+
 ## Knowledge base (RAG)
 
 ### POST /knowledge/upload (multipart)
+
+Accepts `.pdf .txt .docx .md .markdown .html .htm` and `.zip` archives. A ZIP is
+expanded and every supported member is indexed as its own document (max 50
+files, max 100 MB uncompressed, macOS metadata ignored). `.7z`, `.rar` and
+media files (`mp4`, `mp3`) are **not** supported.
 
 ```bash
 curl -X POST https://ai-api.example.com/v1/knowledge/upload \
@@ -374,6 +432,95 @@ See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
 
 ---
 
+## Sandbox (build & ship a ZIP)
+
+Admin-only. The AI builds projects (static sites, Python/Node packages, video
+renders) inside a separate container and hands the workspace back as a ZIP.
+Every command is vetted **before** it runs; blocked commands never reach the
+runner. Event log: `audit_logs` actions `sandbox.*`.
+
+### GET /sandbox/status
+
+Runner health, tool inventory and active limits.
+
+```json
+{
+  "enabled": true, "runner": "ok",
+  "tools": {"python": "Python 3.12.8", "node": "v22.x", "npm": "10.x",
+            "ffmpeg": "ffmpeg version 5.1", "git": "git version 2.39", "zip": "..."},
+  "require_approval": true, "default_timeout": 120, "max_timeout": 600,
+  "max_commands_per_day": 60,
+  "allow_hosts": ["github.com", "pypi.org", "registry.npmjs.org", "..."]
+}
+```
+
+### POST /sandbox/jobs
+
+```bash
+curl -s https://<API_DOMAIN>/v1/sandbox/jobs \
+  -H "Authorization: Bearer $KATSU_ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"title":"Company profile","goal":"static site 3 halaman"}'
+```
+
+Returns the job (`id`, `title`, `goal`, `status`). With
+`SANDBOX_REQUIRE_APPROVAL=true` the status is `pending`.
+
+### POST /sandbox/jobs/{id}/approve
+
+Marks the job `approved`. Required before **any** command runs while the gate is
+enabled.
+
+### POST /sandbox/jobs/{id}/exec
+
+```bash
+curl -s https://<API_DOMAIN>/v1/sandbox/jobs/<JOB_ID>/exec \
+  -H "Authorization: Bearer $KATSU_ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"cmd":"mkdir -p site && printf \"<h1>Hi</h1>\" > site/index.html","timeout":60}'
+```
+
+```json
+{"id":"…","exit_code":0,"stdout":"","stderr":"","duration_ms":14,
+ "risk":"low","reasons":["tidak ada pola berisiko"],"truncated":false,
+ "timeout_seconds":60}
+```
+
+Vetting rules:
+
+| Level | Examples | Result |
+| --- | --- | --- |
+| `blocked` | `docker`, `mount`, `ssh`, `sudo`, `systemctl`, `/proc`, `/sys`, writes to `/etc`, `rm -rf /` | `400` — never runs |
+| `high` | `pip install`, `npm install`, `apt install`, `git clone`, `curl`/`wget`, `curl … \| bash`, host outside `SANDBOX_ALLOW_HOSTS` | needs an `approved` job, otherwise `409` |
+| `medium` | `ffmpeg`, `npx`/`vite`, `zip`/`tar` | runs (needs approval while the gate is on) |
+| `low` | everything else | runs |
+
+Other limits: `timeout` 1–600 s (default `SANDBOX_DEFAULT_TIMEOUT`), 200 KB
+captured output per command, 25 MB uploads, `SANDBOX_MAX_COMMANDS_PER_DAY`
+commands per admin per rolling 24 h (`429` past that), runner concurrency 2
+(`409` "sandbox sibuk" when saturated).
+
+### GET /sandbox/jobs/{id}/files
+
+`{"job":"…","count":2,"files":[{"path":"site/index.html","bytes":14}]}`
+
+### GET /sandbox/jobs/{id}/archive
+
+Returns `application/zip` with the whole workspace (symlinks skipped, 500 MB
+uncompressed cap → `413`, empty workspace → `404`). This is the deliverable:
+download it, unzip, and the site/script/video is there.
+
+### DELETE /sandbox/jobs/{id}
+
+Wipes the workspace in the container and deletes the job plus its command log
+(`204`). Files that were never downloaded are gone.
+
+### Isolation notes
+
+The runner container has **no** access to the host filesystem, the Docker
+socket, the database or the application secrets — it receives only
+`SANDBOX_TOKEN` and a private volume mounted at `/workspace`. It does have
+outbound internet (needed to install packages), so vet what you install. See
+[SECURITY.md](SECURITY.md#10-sandbox-ai-buildexecute-runner).
+
 ## Health
 
 ### GET /health (no `/v1`, no auth)
@@ -381,7 +528,7 @@ See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
 ```json
 {
   "status": "ok",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "uptime_seconds": 3821,
   "database": "ok",
   "ollama": "ok",

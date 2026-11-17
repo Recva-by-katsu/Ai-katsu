@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+import zipfile
 from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
@@ -39,6 +40,39 @@ def extract_text(filename: str, data: bytes) -> str:
             text = BeautifulSoup(text, "html.parser").get_text(separator="\n")
         return text
     raise ValueError(f"Unsupported file type: {filename}")
+
+
+SUPPORTED_TEXT_EXTS = (".pdf", ".txt", ".docx", ".md", ".markdown", ".html", ".htm")
+
+
+def extract_archive_files(filename: str, data: bytes, max_members: int = 50,
+                          max_total_bytes: int = 100 * 1024 * 1024) -> list[tuple[str, bytes]]:
+    """Read a .zip archive and return (name, bytes) for supported documents.
+
+    Guards against zip bombs: caps member count and total uncompressed size and
+    ignores directories, macOS metadata and nested archives.
+    """
+    if not filename.lower().endswith(".zip"):
+        raise ValueError(f"Not an archive: {filename}")
+    out: list[tuple[str, bytes]] = []
+    total = 0
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename
+            base = name.rsplit("/", 1)[-1]
+            if base.startswith(".") or "__MACOSX" in name:
+                continue
+            if not base.lower().endswith(SUPPORTED_TEXT_EXTS):
+                continue
+            if len(out) >= max_members:
+                raise ValueError(f"Archive has more than {max_members} supported files")
+            total += info.file_size
+            if total > max_total_bytes:
+                raise ValueError("Archive expands beyond 100 MB — extract it manually")
+            out.append((base, zf.read(info)))
+    return out
 
 
 def chunk_text(text: str, size: int | None = None, overlap: int | None = None) -> list[str]:

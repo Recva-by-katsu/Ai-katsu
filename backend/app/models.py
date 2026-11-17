@@ -253,3 +253,53 @@ class WhatsAppLink(Base):
     opted_in = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), default=_now, nullable=False)
 
+
+
+class Skill(Base):
+    """Reusable behaviour preset ("skill") applied to chat requests.
+
+    A skill is a named system prompt (optionally with a temperature override)
+    that clients attach to a request: ``{"model": "auto", "skill": "support"}``.
+    ``user_id`` NULL means a global skill shared with every tenant.
+    """
+    __tablename__ = "skills"
+
+    id = Column(String(36), primary_key=True, default=_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    name = Column(String(120), nullable=False, index=True)
+    description = Column(String(400), default="")
+    system_prompt = Column(Text, nullable=False, default="")
+    temperature = Column(Float, nullable=True)
+    is_enabled = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+
+class SandboxJob(Base):
+    """A workspace in the sandbox container (code, assets, video renders)."""
+    __tablename__ = "sandbox_jobs"
+
+    id = Column(String(36), primary_key=True, default=_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(200), nullable=False, default="")
+    goal = Column(Text, default="")
+    status = Column(String(20), default="pending", nullable=False)  # pending | approved | deleted
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+
+class SandboxCommand(Base):
+    """One executed command with its reviewed risk level and output."""
+    __tablename__ = "sandbox_commands"
+
+    id = Column(String(36), primary_key=True, default=_uuid)
+    job_id = Column(String(36), ForeignKey("sandbox_jobs.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    cmd = Column(Text, nullable=False)
+    risk = Column(String(10), default="low", nullable=False)
+    exit_code = Column(Integer, default=0)
+    stdout = Column(Text, default="")
+    stderr = Column(Text, default="")
+    duration_ms = Column(Integer, default=0)
+    created_at = Column(DateTime(timezone=True), default=_now, nullable=False)

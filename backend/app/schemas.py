@@ -67,11 +67,16 @@ class ApiKeyCreated(ApiKeyOut):
 
 class ChatMessage(BaseModel):
     role: str
-    content: str
+    # Either plain text or OpenAI-style parts, e.g.
+    # [{"type": "text", "text": "apa ini?"},
+    #  {"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}]
+    content: str | list[dict]
 
 
 class ChatCompletionRequest(BaseModel):
     model: str = "auto"
+    # Name or id of a skill (Dashboard -> Skills). Its system prompt is prepended.
+    skill: Optional[str] = None
     messages: list[ChatMessage]
     temperature: float = 0.7
     max_tokens: Optional[int] = None
@@ -150,3 +155,21 @@ class TrainingJobCreate(BaseModel):
 class SettingUpdate(BaseModel):
     key: str
     value: str
+
+
+class SkillIn(BaseModel):
+    name: str
+    description: str = ""
+    system_prompt: str
+    temperature: Optional[float] = None
+    is_enabled: bool = True
+    # True = shared with every tenant (admin only).
+    is_global: bool = False
+
+
+class SkillUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    system_prompt: Optional[str] = None
+    temperature: Optional[float] = None
+    is_enabled: Optional[bool] = None
