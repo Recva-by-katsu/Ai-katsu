@@ -228,13 +228,52 @@ dim "First build can take 5–15 minutes on 4 vCPU."
 docker compose --env-file "$ENV_FILE" build 2>&1 | tail -n 20 || die "Docker build failed. See ${KATSU_LOG_FILE}."
 success "Images built"
 
-docker compose --env-file "$ENV_FILE" up -d || die "Failed to start services."
+dump_startup_diagnostics() {
+  warn "Service startup failed — diagnostics below:"
+  docker compose ps -a 2>&1 | tail -n 20 || true
+  for svc in db backend redis; do
+    printf '\n--- docker compose logs %s (last 50 lines) ---\n' "$svc"
+    docker compose logs --tail=50 "$svc" 2>&1 || true
+  done
+  printf '\n--- hint ---\n'
+  printf 'Full logs: docker compose logs --tail=200 db\n'
+  printf 'Only if the database was never initialised successfully (corrupt volume or\n'
+  printf 'a volume created with a different password), reset it and re-run:\n'
+  printf '  docker compose down && docker volume rm %s_pgdata && sudo bash install.sh\n' \
+    "$(basename "$PROJECT_DIR" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
+}
+
+step "Starting database and cache"
+if ! docker compose --env-file "$ENV_FILE" up -d db redis; then
+  dump_startup_diagnostics
+  die "Database/cache failed to start."
+fi
+
+DB_READY=0
+for i in $(seq 1 60); do
+  db_health="$(docker compose ps --format '{{.Service}} {{.Health}}' 2>/dev/null | awk '$1=="db" {print $2}')"
+  if [[ "$db_health" == "healthy" ]]; then DB_READY=1; break; fi
+  db_state="$(docker compose ps -a --format '{{.Service}} {{.State}}' 2>/dev/null | awk '$1=="db" {print $2}')"
+  if [[ "$db_state" == "exited" || "$db_state" == "dead" ]]; then break; fi
+  sleep 2
+done
+if [[ "$DB_READY" != "1" ]]; then
+  dump_startup_diagnostics
+  die "PostgreSQL did not become healthy. Fix the cause above and re-run: sudo bash install.sh"
+fi
+success "PostgreSQL + pgvector ready"
+
+step "Starting application services"
+if ! docker compose --env-file "$ENV_FILE" up -d; then
+  dump_startup_diagnostics
+  die "Failed to start services."
+fi
 success "Services started"
 
 # ---------------------------------------------------------------------------
 # 4. Wait for backend health + database migrations
 # ---------------------------------------------------------------------------
-step "Waiting for backend, database and vector store"
+step "Waiting for backend and migrations"
 BACKEND_READY=0
 for i in $(seq 1 60); do
   if docker compose exec -T backend curl -fsS --max-time 3 http://localhost:8000/healthz >/dev/null 2>&1; then
@@ -247,15 +286,9 @@ if [[ "$BACKEND_READY" == "1" ]]; then
   success "Backend healthy"
 else
   warn "Backend did not report healthy within 3 minutes."
+  docker compose logs --tail=60 backend 2>&1 || true
   warn "Inspect logs: docker compose logs --tail=100 backend"
 fi
-
-DB_READY=0
-for i in $(seq 1 20); do
-  if docker compose exec -T db pg_isready -U katsu >/dev/null 2>&1; then DB_READY=1; break; fi
-  sleep 2
-done
-[[ "$DB_READY" == "1" ]] && success "PostgreSQL + pgvector ready" || warn "PostgreSQL health check timed out."
 
 # ---------------------------------------------------------------------------
 # 5. Local model download (single model, CPU-friendly)
