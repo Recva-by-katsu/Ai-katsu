@@ -3,6 +3,33 @@
 All notable changes to KATSU AI Autopilot. Format based on Keep a Changelog;
 versions follow Semantic Versioning.
 
+## [1.0.4] — 2026-11-17
+
+### Fixed
+
+- **Signing in to the dashboard left the login card on screen.** The token was
+  stored and the router navigated to `/`, but the `user` state in `App` was
+  never updated, so the login route kept rendering — it looked like the login
+  had hung. `Login` now reports the authenticated user to `App` (via
+  `/v1/auth/me`, falling back to the submitted email), the button shows
+  "Signing in…" and is disabled while the request is in flight.
+- **Logging out did nothing**: `logout()` navigated to `/login`, which is not a
+  route, and left `user` set. It now clears the token, the user state and
+  returns to the login screen.
+- **Telegram token could silently fail to save**: the field only saved on
+  `blur` (unreliable on mobile) with no feedback. The page now has an explicit
+  **Save token** button and a status card.
+
+### Added
+
+- `GET /v1/admin/telegram/status` — reports whether a bot token is stored, the
+  bot identity (`getMe`), the registered webhook URL, pending updates and the
+  last webhook error, plus the URL the webhook should point at. This answers
+  "why is my bot offline": a Telegram bot has no presence state and only
+  receives messages through a registered webhook (this stack does not poll).
+- Telegram page: prefilled webhook URL from `API_DOMAIN`, per-action progress
+  states, and buttons disabled until a token exists.
+
 ## [1.0.3] — 2026-11-17
 
 ### Fixed

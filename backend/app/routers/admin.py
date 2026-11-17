@@ -353,6 +353,50 @@ async def telegram_set_webhook(payload: dict, db: Session = Depends(get_db),
     return {"ok": bool(data.get("ok")), "response": data.get("description", "")}
 
 
+@router.get("/admin/telegram/status")
+async def telegram_status(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Diagnose "the bot is not online".
+
+    A Telegram bot has no presence indicator: it only receives messages through
+    a registered webhook (this app does not poll). A valid token with no webhook
+    therefore looks like an offline bot. This endpoint reports both facts plus
+    the URL the webhook should point at.
+    """
+    token = runtime_value("telegram_bot_token", db)
+    api_domain = runtime_value("api_domain", db)
+    result = {
+        "token_configured": bool(token),
+        "api_domain": api_domain,
+        "expected_webhook_url": f"https://{api_domain}/v1/telegram/webhook" if api_domain else "",
+        "webhook_secret_configured": bool(runtime_value("telegram_webhook_secret", db)),
+        "ok": False,
+        "bot": None,
+        "webhook": None,
+        "error": "",
+    }
+    if not token:
+        result["error"] = ("No bot token configured. Paste it below (Dashboard → Telegram) "
+                           "or set TELEGRAM_BOT_TOKEN in .env and restart the backend.")
+        return result
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            me = (await client.get(f"https://api.telegram.org/bot{token}/getMe")).json()
+            hook = (await client.get(f"https://api.telegram.org/bot{token}/getWebhookInfo")).json()
+    except Exception as exc:  # noqa: BLE001
+        result["error"] = f"Telegram API unreachable: {exc}"
+        return result
+
+    result["bot"] = me.get("result") if me.get("ok") else None
+    result["webhook"] = hook.get("result") if hook.get("ok") else None
+    result["ok"] = bool(me.get("ok") and hook.get("ok"))
+    if not me.get("ok"):
+        result["error"] = me.get("description") or "getMe failed — the token may be wrong or revoked."
+    elif not (hook.get("result") or {}).get("url"):
+        result["error"] = ("Token is valid but no webhook is registered, so the bot never receives "
+                           "messages. Use 'Register webhook' below (HTTPS must already work).")
+    return result
+
+
 @router.get("/admin/whatsapp/links")
 def list_whatsapp_links(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     rows = db.query(WhatsAppLink).order_by(WhatsAppLink.created_at.desc()).all()
