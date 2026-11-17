@@ -3,6 +3,46 @@
 All notable changes to KATSU AI Autopilot. Format based on Keep a Changelog;
 versions follow Semantic Versioning.
 
+## [1.0.3] — 2026-11-17
+
+### Fixed
+
+- **Opening the API domain in a browser could download a file** instead of
+  showing a page. `GET /` now returns a proper HTML landing page with an
+  explicit `Content-Type: text/html; charset=utf-8`. The API domain now proxies
+  `/` to the backend instead of answering with a static body whose content type
+  was not guaranteed. `GET /v1` and `GET /v1/` return a redirect to `/docs`
+  (`307` from the backend, `302` from Caddy) instead of an odd body.
+- **Version string could drift**: the root endpoint still reported `1.0.0`
+  while `/health` reported the current release. A single `app/version.py`
+  constant now feeds the FastAPI app, `/health` and the landing page.
+- **CORS was configured with `allow_origins=["*"]` and
+  `allow_credentials=True`**, an invalid combination that makes browsers drop
+  some responses. Credentials are now disabled (API clients use bearer tokens).
+- **`katsu restart` without an argument** passed an empty service name to
+  `docker compose restart` and always failed; it now restarts the whole stack.
+  Added `katsu update`.
+- **`uninstall.sh --purge` deleted everything inside `BACKUP_DIR`**, which could
+  destroy unrelated files if the directory were shared. It now removes only
+  `katsu-backup-*.tar.gz` archives.
+- **Cloudflare helper created proxied (orange-cloud) A records** while telling
+  operators to use DNS-only, which breaks ACME/streaming for the API. Records
+  are now created DNS-only.
+- **Installer accepted the same domain for API and dashboard**, which makes
+  Caddy exit (two sites on one address) and takes the whole stack down. The
+  wizard now re-prompts; non-interactive runs fail early with a clear message.
+- **Installer allowed local AI *and* external providers to be disabled**, or
+  `external` routing with no external provider — every chat request would fail.
+  It now warns, offers to enable local AI, and falls back to `hybrid` routing.
+
+### Added
+
+- CI validates `deployment/Caddyfile` with the real `caddy` binary
+  (`caddy validate`) so syntax/heredoc mistakes fail the build instead of
+  crash-looping the proxy on the server.
+- New tests: HTML landing page, `/v1` → `/docs` redirect, and `/health`
+  version consistency (28 backend tests total).
+
 ## [1.0.2] — 2026-11-17
 
 ### Fixed

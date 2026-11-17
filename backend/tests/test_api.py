@@ -9,9 +9,10 @@ def test_health(client):
 
 
 def test_root(client):
+    # `/` is a human-facing HTML landing page (see test_root_serves_html_landing_page).
     r = client.get("/")
     assert r.status_code == 200
-    assert "KATSU" in r.json()["service"]
+    assert "KATSU" in r.text
 
 
 def test_login_success(client, admin_user):
@@ -231,3 +232,27 @@ def test_rate_limit_key_uses_forwarded_client_ip():
 
     scope_no_header = {"type": "http", "headers": [], "client": ("172.18.0.5", 12345)}
     assert client_ip(Request(scope_no_header)) == "172.18.0.5"
+
+
+def test_root_serves_html_landing_page(client):
+    """`/` must be renderable HTML — a bare/untyped body gets downloaded by browsers."""
+    r = client.get("/")
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("text/html")
+    assert "KATSU" in r.text
+    assert "/docs" in r.text
+
+
+def test_bare_api_prefix_redirects_to_docs(client):
+    for path in ("/v1", "/v1/"):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code in (302, 307), (path, r.status_code)
+        assert r.headers["location"].endswith("/docs"), r.headers["location"]
+
+
+def test_health_reports_the_same_version_as_the_app(client):
+    from app.version import __version__
+
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json()["version"] == __version__
