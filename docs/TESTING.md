@@ -16,7 +16,7 @@ no GPU, no UpCloud VPS, no Telegram/WhatsApp/provider credentials.**
 ```bash
 cd backend
 python3 -m pytest tests/ -q
-# 96 passed, 7 skipped (the 7 end-to-end tests are opt-in: KATSU_SANDBOX_E2E=1)
+# 109 passed, 7 skipped (the 7 end-to-end tests are opt-in: KATSU_SANDBOX_E2E=1)
 ```
 
 Coverage (SQLite-backed TestClient, isolated DB per run):
@@ -27,6 +27,10 @@ Coverage (SQLite-backed TestClient, isolated DB per run):
 | Auth | login success, login failure, unauthorized `401`, admin seeding |
 | Models | OpenAI-compatible `/v1/models` incl. `auto` |
 | Chat | request validation (empty/invalid messages), provider-failure path
+| Agent docs & clients | `test_agent_api.py` (13): `securitySchemes.HTTPBearer` + per-operation `security`, public paths
+  unauthenticated (`/v1/meta`, `/v1/auth/login`), `/docs` served, `/llms.txt` content/host header, `/v1/meta` shape and
+  `docs{}` links resolve, reference client request building (public call without key, `waiting_approval`), Telegram
+  multipart body and chat payload |
 | Builder | policy (auto-run / review / block), templates for website·video·script, plan parsing, background scheduling, lifecycle (queued→ready→ZIP→delete), approval pause+resume, blocked command fails build, quota 429, tenant isolation 403, cancel, download-before-ready 409, restart recovery |
 | Telegram | `/build` without link, empty prompt, job creation + acknowledgement, `/builds` listing, document sender no-op without token |
 | Sandbox console | non-admin gets `403` on `/v1/sandbox/*` |
@@ -172,6 +176,7 @@ Run logs: `Actions` tab on the pull request.
 | External provider call | No provider API keys | Dashboard → Providers → add + **Test**, then chat with `model` set explicitly |
 | Provider fallback under failure | Needs two live providers | Add provider A (wrong key) + B (valid), priority 1/2, expect B to answer |
 | Telegram live delivery | No bot token | `python3 integrations/telegram/set_webhook.py`; dashboard *Send test message* |
+| Swagger **Authorize** in a real browser | Headless only: assertions cover the schema (`securitySchemes` present, `security` on protected paths) and that a raw `sk-katsu-…` key authenticates (`/v1/models` → 200, `/v1/auth/me` → the key owner). Clicking the button itself is browser behaviour | Open `/docs` → **Authorize** → paste a key → `GET /v1/models` → **Execute** (expect 200 + model list) |
 | WhatsApp Cloud API delivery | No Meta business account | Dashboard test send; webhook verify from Meta console |
 | Let's Encrypt issuance | No public domain/VPS | `docker compose logs caddy` after DNS points to the VPS |
 | Caddy HTTPS routing / HSTS | Same | `curl -I https://<API_DOMAIN>/health` |

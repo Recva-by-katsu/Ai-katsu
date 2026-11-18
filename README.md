@@ -126,6 +126,20 @@ print(client.chat.completions.create(
 Complete endpoint reference with request/response examples:
 **[API.md](API.md)**.
 
+### Using the API from the browser or from an AI
+
+- **Human, no curl:** open `https://<API_DOMAIN>/docs`, click **Authorize**,
+  paste an `sk-katsu-…` key from Dashboard → API keys, then use **Try it out** on
+  any endpoint. The bearer scheme is declared in the schema, so the button and
+  the lock icons are there.
+- **AI assistant:** point it at `https://<API_DOMAIN>/llms.txt` (plain text:
+  auth, flow, endpoints, status machine, errors, limits) and
+  `/openapi.json`. **[docs/AGENT_API.md](docs/AGENT_API.md)** has the full
+  request *and* response bodies, plus `scripts/katsu_client.py` (stdlib reference
+  client) and `integrations/telegram/bot_ai.py` (bot that runs where the key
+  lives). Never paste a key into a chat; generate code that reads
+  `KATSU_API_KEY` from the environment.
+
 ## Repository layout
 
 ```
@@ -221,13 +235,15 @@ verify it on your VPS.
 | Document | Contents |
 | --- | --- |
 | [INSTALL.md](INSTALL.md) | Installer walkthrough, DNS, manual install, troubleshooting |
-| [API.md](API.md) | Complete API reference with examples |
+| [API.md](API.md) | Complete API reference with examples; how to use **Authorize** on `/docs` |
+| [docs/AGENT_API.md](docs/AGENT_API.md) | Guide written for AI agents: commands **and** full responses, streaming, builds, errors, limits |
 | [SECURITY.md](SECURITY.md) | Threat model, hardening, secret handling |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data model, routing, RAG & research design |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup/restore/update, monitoring, migration |
 | [docs/TESTING.md](docs/TESTING.md) | Test matrix, executed vs. untested items |
 | [docs/MIGRATION.md](docs/MIGRATION.md) | Move the stack to a new VPS |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
+| `/llms.txt`, `/v1/meta`, `/openapi.json` | Machine-readable self-description served by the API (read these before writing client code) |
 
 ## License / support
 

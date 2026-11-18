@@ -3,6 +3,51 @@
 All notable changes to KATSU AI Autopilot. Format based on Keep a Changelog;
 versions follow Semantic Versioning.
 
+## [1.3.0] — 2026-11-16
+
+Documentation as an interface. The API now describes itself well enough for a
+human with a browser *and* for an AI assistant with no key in the chat.
+
+### Added
+
+- **Authorize button on `/docs`.** `custom_openapi()` declares
+  `components.securitySchemes.HTTPBearer` (`type: http`, `scheme: bearer`,
+  `bearerFormat: "JWT or sk-katsu API key"`) and per-operation `security` on every
+  protected path. FastAPI only renders *Authorize* when a scheme exists; auth here
+  is parsed from the raw `Authorization` header, so the default schema had none —
+  that was the real reason there was nowhere to paste a key. `/docs` also explains
+  the flow in its description.
+- **`GET /llms.txt`** — plain-text guide for agents (`text/plain`, `no-store`):
+  auth, core flow, status machine, error and limit tables, secret-handling rules.
+  The endpoint list is generated from the live OpenAPI schema, so it cannot drift.
+- **`GET /v1/meta`** — public JSON: `name`, `version`, `api_prefix`, `auth`,
+  `capabilities[]`, `docs{}`, `limits{}`, `endpoints[]` (with `auth: true/false`)
+  and `base_url` taken from `x-forwarded-host`/`x-forwarded-proto`.
+- **`docs/AGENT_API.md`** — long-form agent guide: exact commands *and* full
+  response bodies (chat, streaming, vision, builds, sandbox, errors, limits),
+  the `kind` enum (`auto|website|video|script`), the build status machine
+  including the human-only `waiting_approval` step.
+- **`scripts/katsu_client.py`** — stdlib-only reference client and CLI
+  (`meta|models|chat|build`); works without a key for public endpoints.
+- **`integrations/telegram/bot_ai.py`** — deployable long-polling bot
+  (`/start`, `/help`, `/chat`, `/build`, `/builds`, `/status`, `--check`) that keeps
+  the API key on the host and uploads the finished ZIP as a document.
+- Landing page and `README.md`/`API.md` link the new entry points; `/llms.txt` is
+  in the repository root as well.
+
+### Changed
+
+- OpenAPI tag groups and a longer API description (auth, streaming, builds,
+  error format) so the Swagger page is readable on its own.
+
+### Tests
+
+- `backend/tests/test_agent_api.py` (13): bearer scheme + per-operation
+  `security`, public paths stay unauthenticated, `/docs` served, `/llms.txt`
+  content and host handling, `/v1/meta` shape and doc links, reference-client
+  request building / public-without-key / `waiting_approval`, Telegram multipart
+  and chat payload. Suite: **109 passed, 7 skipped**.
+
 ## [1.2.1] — 2026-11-17
 
 Audit pass over 1.1.0/1.2.0. No feature changes; correctness, cleanup and docs.
