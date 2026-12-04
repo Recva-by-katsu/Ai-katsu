@@ -237,7 +237,6 @@ export default function Skills() {
 
           <p className="hint mt">
             Try it: <code>POST /v1/chat/completions</code> with <code>"skill": "{form.name || 'katsu-assistant'}"</code>.
-            Telegram and WhatsApp use the skill named <code>default</code> when it exists.
           </p>
         </div>
       </div>

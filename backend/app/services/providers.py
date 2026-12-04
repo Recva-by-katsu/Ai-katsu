@@ -113,7 +113,7 @@ class OllamaAdapter:
             "model": model,
             "messages": to_ollama_messages(messages, settings.vision_max_image_mb),
             "stream": False,
-            "options": {"temperature": temperature, "num_ctx": settings.ollama_context_length},
+            "options": {"temperature": temperature, "num_ctx": settings.ollama_context_length, "num_thread": settings.ollama_num_threads},
         }
         async with httpx.AsyncClient(timeout=settings.ollama_timeout) as client:
             resp = await client.post(f"{self.base_url}/api/chat", json=payload)
@@ -137,7 +137,7 @@ class OllamaAdapter:
             "model": model,
             "messages": to_ollama_messages(messages, settings.vision_max_image_mb),
             "stream": True,
-            "options": {"temperature": temperature, "num_ctx": settings.ollama_context_length},
+            "options": {"temperature": temperature, "num_ctx": settings.ollama_context_length, "num_thread": settings.ollama_num_threads},
         }
         async with httpx.AsyncClient(timeout=settings.ollama_timeout) as client:
             async with client.stream("POST", f"{self.base_url}/api/chat", json=payload) as resp:

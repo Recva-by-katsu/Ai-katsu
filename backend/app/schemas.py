@@ -1,7 +1,7 @@
 """Pydantic schemas for API requests/responses."""
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -137,24 +137,6 @@ class ResearchSourceCreate(BaseModel):
     url: str
     kind: str = "website"
     trust_level: str = "web"
-
-
-class DatasetCreate(BaseModel):
-    name: str
-    version: str = "v1"
-
-
-class TrainingJobCreate(BaseModel):
-    dataset_id: Optional[str] = None
-    name: str
-    method: str = "lora"
-    base_model: str = ""
-    config: dict[str, Any] = {}
-
-
-class SettingUpdate(BaseModel):
-    key: str
-    value: str
 
 
 class SkillIn(BaseModel):

@@ -24,10 +24,13 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24
 
+    enable_local: bool = True
+    enable_external: bool = False
     ollama_base_url: str = "http://ollama:11434"
-    ollama_default_model: str = "qwen2.5:1.5b"
+    ollama_default_model: str = "qwen2.5:3b"
     ollama_timeout: float = 120.0
-    ollama_max_concurrent: int = 2
+    ollama_max_concurrent: int = 1
+    ollama_num_threads: int = Field(default=3, ge=1, le=64)
     ollama_context_length: int = 4096
     # Vision model used automatically when a request contains images and the
     # client asked for "auto". Pull it with: docker compose exec ollama ollama pull qwen2.5vl:3b
@@ -93,12 +96,6 @@ class Settings(BaseSettings):
 
     rate_limit_per_minute: int = 120
     max_upload_mb: int = 25
-
-    telegram_bot_token: str = ""
-    telegram_webhook_secret: str = ""
-    whatsapp_access_token: str = ""
-    whatsapp_phone_number_id: str = ""
-    whatsapp_verify_token: str = ""
 
     backup_dir: str = "./backups"
     backup_retention_days: int = 7

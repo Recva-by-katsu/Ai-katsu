@@ -2,7 +2,7 @@
 
 **Self-hosted Hybrid AI infrastructure** — one OpenAI-compatible API, local CPU
 inference plus external providers, persistent memory, RAG knowledge, autonomous
-web research, multi-user API keys, Telegram/WhatsApp bots and a 15-page admin
+web research, multi-user API keys and an admin
 dashboard. Built to run on a single **UpCloud Ubuntu 22.04 VPS (4 vCPU / 8 GB /
 no GPU)** with Docker Compose.
 
@@ -12,8 +12,7 @@ git clone <your-repo-url> katsu-ai && cd katsu-ai
 sudo bash install.sh
 ```
 
-The installer runs a guided wizard (domains, admin, AI, learning, integrations,
-backup), installs Docker, builds everything, pulls one Qwen model, provisions
+The installer runs a guided wizard (domains, admin, AI, learning and backup), installs Docker, builds everything, pulls one Qwen model, provisions
 HTTPS with Caddy and prints your API URL, dashboard URL and initial API key.
 
 ---
@@ -43,15 +42,13 @@ HTTPS with Caddy and prints your API URL, dashboard URL and initial API key.
 | **OpenAI-compatible API** | `POST /v1/chat/completions` (stream + non-stream), `GET /v1/models`, `POST /v1/embeddings`, `GET /v1/usage`, `GET /v1/health` |
 | **Persistent memory** | Per-user facts, preferences, project context, summaries; semantic search, export, expiry, retention limits |
 | **RAG knowledge base** | PDF / TXT / DOCX / MD / HTML ingestion, chunking, embeddings, tenant-isolated vector search with citations |
-| **AI builder** | Ask in plain language → the agent writes the project, installs the packages it needs (vetted), and returns a **ZIP** (dashboard, API, or Telegram `/build`); ffmpeg renders video |
+| **AI builder** | Ask in plain language → the agent writes the project, installs the packages it needs (vetted), and returns a **ZIP** (dashboard or API); ffmpeg renders video |
 | **Builder sandbox** | Isolated container (Python, Node, ffmpeg, git) where the AI builds a project or renders video and returns it as a **ZIP**; commands are vetted, approval-gated, quota-limited and audited |
 | **Vision** | OpenAI `image_url` content parts → local multimodal model (auto-routed, base64 only, 10 MB cap); Playground page for testing |
-| **Skills** | Named system prompts (per-user or global) attachable per request with `"skill": "name"`; managed from Dashboard → Skills, also used by Telegram/WhatsApp via the `default` skill |
+| **Skills** | Named system prompts (per-user or global) attachable per request with `"skill": "name"`; managed from Dashboard → Skills |
 | **Autonomous research** | RSS/docs/news sources, SSRF-safe fetching, prompt-injection sanitising, dedupe, approval-gated indexing — **never** touches model weights |
-| **Fine-tuning workflow** | JSONL dataset import/validation/export, LoRA/QLoRA job configs, external GPU handoff, artifact registry |
 | **Multi-user auth** | Super admin / admin / user roles, hashed API keys (`sk-katsu-…`), rotation, expiry, daily/monthly quotas, audit log |
-| **Chat integrations** | Official Telegram Bot API webhook + WhatsApp Cloud API webhook with opt-in handling and account linking |
-| **Admin dashboard** | 19 responsive dark-mode pages, every control wired to a real endpoint |
+| **Admin dashboard** | responsive dark-mode pages, every control wired to a real endpoint |
 | **Installer & ops** | Idempotent `install.sh`, `update.sh`, `backup.sh`, `restore.sh`, `status.sh`, `uninstall.sh`, controlled `deployment/deploy.sh` |
 | **Security** | HTTPS via Caddy, bcrypt passwords, SHA-256 key hashes, encrypted provider secrets, rate limits, SSRF guards, tenant isolation, only 22/80/443 exposed |
 | **CI** | GitHub Actions: lint, tests, dashboard build, Docker build, dependency audit, secret scan, shell validation |
@@ -106,6 +103,11 @@ curl https://ai-api.example.com/v1/chat/completions \
   -d '{"model":"auto","messages":[{"role":"user","content":"Hello KATSU"}]}'
 ```
 
+Download the live OpenAPI schema or API guide from the dashboard, or use
+`GET /v1/docs/openapi.json` (JSON) and `GET /v1/docs/api.md` (Markdown).
+Both are generated from the running app; the schema can be imported into
+OpenAPI-compatible tools.
+
 Full walkthrough (including manual DNS, Cloudflare automation, non-interactive
 mode and troubleshooting): **[INSTALL.md](INSTALL.md)**.
 
@@ -136,8 +138,7 @@ Complete endpoint reference with request/response examples:
   auth, flow, endpoints, status machine, errors, limits) and
   `/openapi.json`. **[docs/AGENT_API.md](docs/AGENT_API.md)** has the full
   request *and* response bodies, plus `scripts/katsu_client.py` (stdlib reference
-  client) and `integrations/telegram/bot_ai.py` (bot that runs where the key
-  lives). Never paste a key into a chat; generate code that reads
+  client). Never paste a key into a chat; generate code that reads
   `KATSU_API_KEY` from the environment.
 
 ## Repository layout
@@ -146,11 +147,10 @@ Complete endpoint reference with request/response examples:
 .
 ├── backend/            FastAPI app, services, routers, workers, tests, Alembic
 ├── sandbox/            isolated build runner (Dockerfile, runner.py, smoke test)
-├── dashboard/          React + Vite admin UI (19 pages) and nginx image
+├── dashboard/          React + Vite admin UI and nginx image
 ├── installer/          installer helper modules (common, wizard, cloudflare)
 ├── deployment/         Caddyfile + controlled deploy script
 ├── database/           PostgreSQL/pgvector init SQL
-├── integrations/       Telegram and WhatsApp examples & guides
 ├── scripts/            operator CLI (`scripts/katsu`)
 ├── tests/              post-deploy HTTP smoke tests
 ├── docs/               architecture, operations, testing, migration
@@ -164,17 +164,22 @@ Complete endpoint reference with request/response examples:
 ## Configuration
 
 All runtime configuration lives in `.env` (mode `600`, created by the
-installer, never committed). Settings saved from the dashboard take precedence
-over `.env` for integration credentials. See [`.env.example`](.env.example) for
-every key.
+installer, never committed). Edit `.env` and restart the relevant containers to apply changes. See
+[`.env.example`](.env.example) for available keys.
+
+External providers are disabled by default. To use one, set `ENABLE_EXTERNAL=true`
+in `.env`, choose `ROUTER_DEFAULT=hybrid` or `external`, and restart the backend.
+`ROUTER_DEFAULT=local` never falls back to an external provider, even if one is enabled.
+Existing installations should review these flags when updating.
 
 Key knobs:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `ROUTER_DEFAULT` | `hybrid` | `local`, `external` or `hybrid` routing |
-| `OLLAMA_DEFAULT_MODEL` | `qwen2.5:1.5b` | active local model |
-| `OLLAMA_MAX_CONCURRENT` | `2` | CPU-bounded inference queue |
+| `OLLAMA_DEFAULT_MODEL` | `qwen2.5:3b` | active local model |
+| `OLLAMA_MAX_CONCURRENT` | `1` | CPU-bounded inference queue |
+| `OLLAMA_NUM_THREADS` | `3` | CPU threads per local inference |
 | `RESEARCH_INTERVAL_HOURS` | `6` | autonomous learning cadence |
 | `RESEARCH_REQUIRE_APPROVAL` | `true` | admin approves new knowledge |
 | `MEMORY_RETENTION_DAYS` | `90` | memory expiry |
@@ -202,7 +207,7 @@ Details, migration to a new VPS and log rotation: **[docs/OPERATIONS.md](docs/OP
 ## Security
 
 HTTPS only, bcrypt password hashing, SHA-256 API-key hashes (raw key shown
-once), AES/HMAC-encrypted provider credentials, per-key quotas, tenant
+once), HMAC-derived encrypted provider credentials (without authentication), per-key quotas, tenant
 isolation, SSRF allow/block lists with private-IP rejection, upload validation,
 prompt-injection sanitising for fetched content, rate limiting, audit logging and
 a firewall that exposes only 22/80/443.
@@ -211,20 +216,10 @@ Read the full threat model and hardening guide: **[SECURITY.md](SECURITY.md)**.
 
 ## Testing status
 
-- **Executed:** 103 backend tests collected — 96 run without external services
-  and 7 drive the real sandbox runner end-to-end (website build, package
-  install, video render, blocked commands); the default suite is also re-run
-  with the pinned dependency set on Python 3.12 in CI. Plus: dashboard
-  production build, Alembic upgrade chain on an empty database, and a live HTTP
-  smoke of the API including a full build → ZIP download.
-- **Executed in CI:** both Docker images build, the backend container boots and
-  answers `/healthz` + `/health` + `/openapi.json` as a non-root user, the
-  dashboard container serves the SPA, and the sandbox image is built, booted and
-  smoke-tested (non-root, no host bind mounts, ZIP round trip).
-- **Not executed in this environment:** full Compose bring-up of all eight
-  services, real Ollama generation, live Telegram/WhatsApp delivery, Let's
-  Encrypt issuance, restore on a fresh VPS — no Docker daemon on the build host,
-  no model runtime and no provider credentials were available.
+The current local run passed 106 backend tests (7 real-sandbox tests skipped),
+the dashboard build and shell syntax checks. Full Compose, live inference and a
+VPS backup/restore have not been verified in this environment. See the test
+matrix before production deployment.
 
 Everything that was *not* verified is listed explicitly in
 **[docs/TESTING.md](docs/TESTING.md)**, together with the exact commands to
@@ -243,9 +238,17 @@ verify it on your VPS.
 | [docs/TESTING.md](docs/TESTING.md) | Test matrix, executed vs. untested items |
 | [docs/MIGRATION.md](docs/MIGRATION.md) | Move the stack to a new VPS |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
-| `/llms.txt`, `/v1/meta`, `/openapi.json` | Machine-readable self-description served by the API (read these before writing client code) |
+| `/llms.txt`, `/v1/meta`, `/openapi.json`, `/v1/docs/openapi.json` | Machine-readable self-description served by the API (read these before writing client code) |
 
 ## License / support
 
 Delivered for the KATSU AI project owner. Review the pull request, then deploy
 an approved tag with `deployment/deploy.sh` or run `install.sh` on the VPS.
+
+### Removed features and existing data
+
+Telegram, WhatsApp and the unfinished fine-tuning job workflow are no longer exposed.
+Existing database tables, settings and dataset files are **not automatically deleted**;
+back them up before manually cleaning legacy data. Old integration credentials in an
+existing `.env` or settings table are not removed automatically: revoke them at the
+provider and remove them from those stores if no longer needed.

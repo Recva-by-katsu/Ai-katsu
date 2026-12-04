@@ -8,7 +8,7 @@ wizard_intro() {
     dim "Existing .env detected — current values are offered as defaults."
     dim "Nothing is deleted when re-running the installer: database, memory, documents and credentials are preserved."
   fi
-  dim "Press Enter to accept the default in [brackets]. All integrations can be skipped now and configured later in the dashboard."
+  dim "Press Enter to accept the default in [brackets]. Configure providers later from the dashboard if needed."
 }
 
 # --- A. Domains ------------------------------------------------------------
@@ -122,7 +122,7 @@ wizard_ai() {
   if [[ "${NON_INTERACTIVE}" == "1" ]]; then
     ENABLE_LOCAL="${ENABLE_LOCAL:-true}"
     ENABLE_EXTERNAL="${ENABLE_EXTERNAL:-false}"
-    OLLAMA_DEFAULT_MODEL="${OLLAMA_DEFAULT_MODEL:-qwen2.5:1.5b}"
+    OLLAMA_DEFAULT_MODEL="${OLLAMA_DEFAULT_MODEL:-qwen2.5:3b}"
     ROUTER_DEFAULT="${ROUTER_DEFAULT:-hybrid}"
     ROUTER_FALLBACK="${ROUTER_FALLBACK:-true}"
     return 0
@@ -132,14 +132,14 @@ wizard_ai() {
     ENABLE_LOCAL="true"
     local choice
     choice="$(ask_choice "Select the initial local model (only one is downloaded):" \
-      "Qwen2.5 1.5B Q4 — best speed/quality balance for 8 GB RAM (recommended)" \
-      "Qwen2.5 3B Q4 — higher quality, slower on CPU" \
+      "Qwen2.5 3B Q4 — higher quality for 8 GB RAM (recommended)" \
+      "Qwen2.5 1.5B Q4 — faster, lower RAM" \
       "Llama 3.2 1B Q4 — fastest, lowest RAM")"
     case "$choice" in
-      1) OLLAMA_DEFAULT_MODEL="qwen2.5:1.5b" ;;
-      2) OLLAMA_DEFAULT_MODEL="qwen2.5:3b" ;;
+      1) OLLAMA_DEFAULT_MODEL="qwen2.5:3b" ;;
+      2) OLLAMA_DEFAULT_MODEL="qwen2.5:1.5b" ;;
       3) OLLAMA_DEFAULT_MODEL="llama3.2:1b" ;;
-      *) OLLAMA_DEFAULT_MODEL="qwen2.5:1.5b" ;;
+      *) OLLAMA_DEFAULT_MODEL="qwen2.5:3b" ;;
     esac
     dim "Selected model: ${OLLAMA_DEFAULT_MODEL} (pull it now? You will be asked at the end.)"
   else
@@ -210,42 +210,9 @@ wizard_learning() {
   fi
 }
 
-# --- E. Integrations -------------------------------------------------------
-wizard_integrations() {
-  step "E. Integrations (optional — press Enter to skip any)"
-
-  if [[ "${NON_INTERACTIVE}" == "1" ]]; then
-    TELEGRAM_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}"
-    TELEGRAM_WEBHOOK_SECRET="${TELEGRAM_WEBHOOK_SECRET:-}"
-    WHATSAPP_ACCESS_TOKEN="${WHATSAPP_ACCESS_TOKEN:-}"
-    WHATSAPP_PHONE_NUMBER_ID="${WHATSAPP_PHONE_NUMBER_ID:-}"
-    WHATSAPP_VERIFY_TOKEN="${WHATSAPP_VERIFY_TOKEN:-}"
-    return 0
-  fi
-
-  if ask_yn "Configure Telegram bot?" "$( [[ -n "${TELEGRAM_BOT_TOKEN}" ]] && echo y || echo n )"; then
-    TELEGRAM_BOT_TOKEN="$(ask_secret "Telegram bot token (from @BotFather, blank to skip)")"
-    if [[ -n "$TELEGRAM_BOT_TOKEN" ]]; then
-      TELEGRAM_WEBHOOK_SECRET="${TELEGRAM_WEBHOOK_SECRET:-$(gen_secret 24)}"
-      secret_log_note "Telegram bot token configured"
-      dim "Webhook URL: https://${API_DOMAIN}/v1/telegram/webhook (set after install)"
-    fi
-  fi
-
-  if ask_yn "Configure WhatsApp Cloud API?" "$( [[ -n "${WHATSAPP_ACCESS_TOKEN}" ]] && echo y || echo n )"; then
-    WHATSAPP_ACCESS_TOKEN="$(ask_secret "WhatsApp Cloud API access token (blank to skip)")"
-    if [[ -n "$WHATSAPP_ACCESS_TOKEN" ]]; then
-      WHATSAPP_PHONE_NUMBER_ID="$(ask "WhatsApp phone number ID" "${WHATSAPP_PHONE_NUMBER_ID:-}")"
-      WHATSAPP_VERIFY_TOKEN="${WHATSAPP_VERIFY_TOKEN:-$(gen_secret 24)}"
-      secret_log_note "WhatsApp credentials configured"
-      dim "Webhook URL: https://${API_DOMAIN}/v1/whatsapp/webhook"
-    fi
-  fi
-}
-
 # --- F. Backup -------------------------------------------------------------
 wizard_backup() {
-  step "F. Backup configuration"
+  step "E. Backup configuration"
 
   if [[ "${NON_INTERACTIVE}" == "1" ]]; then
     BACKUP_DIR="${BACKUP_DIR:-${PROJECT_DIR}/backups}"

@@ -6,7 +6,7 @@ These tests guard the "an AI can actually use this" contract:
   declares a security scheme (previously missing, so there was nowhere to paste
   a key).
 * `/llms.txt` and `/v1/meta` exist, need no auth and stay in sync with the schema.
-* The reference client and the Telegram bot import cleanly and their helpers
+* The reference client imports cleanly and its helpers
   produce valid requests, so generated code that copies them works.
 """
 from __future__ import annotations
@@ -167,40 +167,22 @@ def test_reference_client_wait_reports_waiting_approval(monkeypatch):
     assert build["status"] == "waiting_approval"
 
 
-# ---------------------------------------------------------------------------
-# Telegram bot helper
-# ---------------------------------------------------------------------------
-def test_telegram_bot_multipart_is_valid():
-    module = _load(REPO / "integrations" / "telegram" / "bot_ai.py", "katsu_bot_ai")
-    body, content_type = module.multipart(
-        {"chat_id": "123", "caption": "hasil"},
-        {"document": ("site.zip", b"PK\x03\x04payload", "application/zip")},
-    )
-    assert content_type.startswith("multipart/form-data; boundary=")
-    boundary = content_type.split("boundary=")[1]
-    assert body.startswith(f"--{boundary}\r\n".encode())
-    assert body.rstrip().endswith(f"--{boundary}--".encode())
-    assert b'name="chat_id"' in body and b"123" in body
-    assert b'filename="site.zip"' in body and b"application/zip" in body
-    assert b"PK\x03\x04payload" in body
 
 
-def test_telegram_bot_chat_payload(monkeypatch):
-    module = _load(REPO / "integrations" / "telegram" / "bot_ai.py", "katsu_bot_ai_chat")
-    captured = {}
-
-    def fake_api(method, path, payload=None, timeout=120):
-        captured.update({"method": method, "path": path, "payload": payload})
-        return {"choices": [{"message": {"content": "halo juga"}}]}
-
-    monkeypatch.setattr(module, "api", fake_api)
-    assert module.chat_reply("halo") == "halo juga"
-    assert captured["path"] == "/chat/completions"
-    assert captured["payload"]["messages"][0]["content"] == "halo"
+def test_download_openapi_is_the_live_schema(client):
+    response = client.get('/v1/docs/openapi.json')
+    assert response.status_code == 200
+    assert 'attachment' in response.headers['content-disposition']
+    assert 'katsu-openapi.json' in response.headers['content-disposition']
+    assert response.json() == client.get('/openapi.json').json()
+    assert 'security' not in response.json()['paths']['/v1/docs/openapi.json']['get']
 
 
-def test_telegram_bot_meta_helpers_are_json_safe():
-    bot = (REPO / "integrations" / "telegram" / "bot_ai.py").read_text()
-    assert "waiting_approval" in bot          # explains the human step
-    assert "sendDocument" in bot              # actually delivers the ZIP
-    assert json.dumps({"ok": True})           # keeps the import list honest
+def test_download_markdown_guide(client):
+    response = client.get('/v1/docs/api.md')
+    assert response.status_code == 200
+    assert 'attachment' in response.headers['content-disposition']
+    assert 'katsu-api-guide.md' in response.headers['content-disposition']
+    assert response.headers['content-type'].startswith('text/markdown')
+    assert '/v1/chat/completions' in response.text
+    assert 'security' not in client.get('/openapi.json').json()['paths']['/v1/docs/api.md']['get']

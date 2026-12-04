@@ -220,7 +220,7 @@ export default function Builds() {
         {!current ? (
           <div className="empty">
             Tulis permintaan di kiri lalu <strong>Build sekarang</strong>. Hasil akhirnya file ZIP
-            berisi kode/proyek — siap diunduh atau dikirim ke Telegram.
+            berisi kode/proyek — siap diunduh.
           </div>
         ) : (
           <>

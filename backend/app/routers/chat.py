@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..database import get_db
-from ..deps import check_quota, get_current_user
+from ..deps import get_current_user, reserve_quota
 from ..models import ApiKey, Provider, UsageRecord, User
 from ..schemas import ChatCompletionRequest, EmbeddingRequest
 from ..services import rag
@@ -63,7 +63,7 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request,
         from ..security import hash_api_key
         api_key = db.query(ApiKey).filter(ApiKey.key_hash == hash_api_key(token)).first()
         if api_key:
-            check_quota(api_key, db)
+            reserve_quota(api_key, db)
 
     messages = [{"role": m.role, "content": m.content} for m in payload.messages]
     citations: list[dict] = []
@@ -134,11 +134,6 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request,
                                   user_id=user.id, api_key_id=api_key.id if api_key else None)
     except ProviderError as e:
         raise HTTPException(status_code=502, detail=str(e))
-
-    if api_key:
-        api_key.daily_used += 1
-        api_key.monthly_used += 1
-        db.commit()
 
     return {
         "id": _completion_id(),

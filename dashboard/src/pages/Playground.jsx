@@ -175,7 +175,7 @@ export default function Playground() {
         <h3>How it works</h3>
         <p className="hint">
           This page calls the same endpoint your applications use, so whatever works here works from
-          your code, Telegram or WhatsApp.
+          your own code.
         </p>
         <p className="label">Equivalent request</p>
         <pre className="mb0">{`curl -s https://<API_DOMAIN>/v1/chat/completions \\

@@ -18,7 +18,6 @@
 
 - `docs/AGENT_API.md` — full request/response reference written for AI agents.
 - `scripts/katsu_client.py` — reference client (stdlib only).
-- `integrations/telegram/bot_ai.py` — deployable Telegram bot that holds the key.
 - `API.md` — human API reference.
 
 ## Rules

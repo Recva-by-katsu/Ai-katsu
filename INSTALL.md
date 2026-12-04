@@ -97,14 +97,7 @@ Only **one** model is downloaded — never the whole catalogue.
 Research updates the RAG knowledge base only; it never retrains weights or
 overrides system instructions.
 
-### E. Integrations
-
-* Telegram bot token (+ generated webhook secret)
-* WhatsApp Cloud API access token, phone number ID, verify token
-
-Both can be skipped and configured later from the dashboard.
-
-### F. Backup
+### E. Backup
 
 * Local backup directory (default `./backups`)
 * Retention in days
@@ -208,7 +201,8 @@ Dashboard → **Providers** → add:
 | priority | `1` (lower wins) |
 | cost per 1K tokens | optional, for spend tracking |
 
-Use **Test** to verify connectivity, then set priorities/fallbacks. The router
+Set `ENABLE_EXTERNAL=true` in `.env` and restart the backend, then use **Test**
+to verify connectivity and set priorities/fallbacks. The router
 prefers local for simple prompts and external providers for complex ones when
 `ROUTER_DEFAULT=hybrid`.
 
@@ -258,8 +252,6 @@ KATSU_API_BASE=https://ai-api.example.com/v1 KATSU_API_KEY=sk-katsu-... bash tes
 | Chat returns “local model unavailable” | model not pulled: `./scripts/katsu pull qwen2.5:1.5b` |
 | Slow first response | CPU model load (5–20 s); later calls are faster |
 | Out of memory | use Qwen2.5 1.5B or Llama 3.2 1B; keep `OLLAMA_MAX_CONCURRENT=1` |
-| Telegram 403 | webhook secret mismatch — re-register from the dashboard |
-| WhatsApp verification fails | verify token mismatch with Meta configuration |
 | Installer aborted | log at `/var/log/katsu-install.log`; re-run after fixing |
 
 Logs rotate automatically via Docker's `json-file` driver defaults with the

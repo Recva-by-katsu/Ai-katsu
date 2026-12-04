@@ -20,6 +20,17 @@ def _is_complex(messages: list[dict]) -> bool:
     return any(k in text for k in settings.router_complex_keywords)
 
 
+def _route_order(messages: list[dict]) -> list[str]:
+    """Enforce local/external modes and opt-in flags for both response types."""
+    if settings.router_default == "local":
+        order = ["local"]
+    elif settings.router_default == "external":
+        order = ["external"]
+    else:
+        order = ["external", "local"] if _is_complex(messages) else ["local", "external"]
+    return [step for step in order if (settings.enable_local if step == "local" else settings.enable_external)]
+
+
 async def route_chat(
     db: Session,
     messages: list[dict],
@@ -42,9 +53,6 @@ async def route_chat(
     if allowed:
         providers = [p for p in providers if p.name in allowed]
 
-    want_local_first = settings.router_default == "local" or (
-        settings.router_default == "hybrid" and not _is_complex(messages)
-    )
     if model and model not in ("auto", "hybrid", ""):
         # Explicit model: try matching provider first, else local if ollama model
         matched = [p for p in providers if model in (p.models or [])]
@@ -86,11 +94,7 @@ async def route_chat(
                 continue
         raise ProviderError(f"All providers failed: {last}")
 
-    order = ["local", "external"] if want_local_first else ["external", "local"]
-    if settings.router_default == "local":
-        order = ["local", "external"]
-    elif settings.router_default == "external":
-        order = ["external", "local"]
+    order = _route_order(messages)
 
     for step in order:
         try:
@@ -135,18 +139,34 @@ async def route_chat_stream(
     if allowed:
         providers = [p for p in providers if p.name in allowed]
 
-    # Try local first
-    try:
-        adapter = OllamaAdapter(model=model if model not in ("auto", "hybrid", "") else None)
-        async with _ollama_semaphore:
-            async for token in adapter.chat_stream(messages, model=adapter.model, temperature=temperature):
-                yield token
-        return
-    except Exception:
-        pass
-    if providers:
-        adapter = OpenAICompatibleAdapter(providers[0])
-        async for token in adapter.chat_stream(messages, temperature=temperature):
-            yield token
-        return
-    yield "[KATSU AI] No inference backend available. Configure Ollama or an external provider in the dashboard."
+    errors = []
+    for step in _route_order(messages):
+        choices = [None] if step == "local" else providers
+        if not choices:
+            errors.append("No external providers configured")
+            if not settings.router_fallback:
+                break
+            continue
+        for provider in choices:
+            emitted = False
+            try:
+                selected_model = model if model not in ("auto", "hybrid", "") else None
+                if step == "local":
+                    adapter = OllamaAdapter(model=selected_model)
+                    async with _ollama_semaphore:
+                        async for token in adapter.chat_stream(messages, model=adapter.model, temperature=temperature):
+                            emitted = True
+                            yield token
+                else:
+                    adapter = OpenAICompatibleAdapter(provider)
+                    async for token in adapter.chat_stream(messages, model=selected_model, temperature=temperature):
+                        emitted = True
+                        yield token
+                return
+            except Exception as exc:
+                errors.append(f"{step}: {exc}")
+                # Never start a different provider after partial output; this would
+                # splice responses and unexpectedly send the prompt elsewhere.
+                if emitted or not settings.router_fallback:
+                    raise ProviderError(str(exc)) from exc
+    raise ProviderError("No inference backend available. " + "; ".join(errors))
