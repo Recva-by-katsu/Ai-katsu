@@ -26,14 +26,13 @@ backend/app/
 ├── schemas.py         request/response models
 ├── security.py        bcrypt, API keys, JWT, secret encryption
 ├── deps.py            bearer auth, roles, quotas, audit
-├── routers/           auth, chat, memory, knowledge, admin, telegram, whatsapp, health
+├── routers/           auth, chat, memory, knowledge, admin, health
 ├── services/
 │   ├── providers.py   Ollama + OpenAI-compatible adapters (retry/timeout/usage)
 │   ├── router.py      hybrid routing, fallback, concurrency, cost recording
 │   ├── embeddings.py  deterministic 384-dim hash embeddings + cosine
 │   ├── rag.py         extraction, chunking, indexing, tenant-scoped search
 │   ├── research.py    SSRF guard, sanitising, fetch/parse, pipeline
-│   └── runtime.py     DB settings override > .env (masked reads)
 └── workers/research_worker.py   periodic loop
 ```
 
@@ -50,24 +49,24 @@ backend/app/
 | `chunks` | chunk text + 384-dim vector + document link |
 | `research_sources` | allow-listed feeds/docs with trust level |
 | `research_runs` | run status, sources checked, documents added |
-| `datasets`, `training_jobs` | fine-tuning workflow + LoRA/QLoRA configs |
-| `telegram_links`, `whatsapp_links` | chat id → KATSU user, opt-in state |
+| `datasets`, `training_jobs` | legacy data only; fine-tuning API removed |
+| `telegram_links`, `whatsapp_links` | legacy data only; integrations removed |
 | `sandbox_jobs`, `sandbox_commands` | workspace per admin + every executed command with risk/exit code/output |
 | `builds` | one row per AI build: prompt, kind, plan, per-step log, status, ZIP metadata |
 | `audit_logs` | actor, action, detail, IP |
-| `settings` | dashboard-managed overrides (masked on read) |
+| `settings` | legacy settings data, retained for backups |
 
 Vectors are stored as JSON-serialised float arrays and compared in Python.
 That keeps the schema portable between SQLite (dev/test) and Postgres while the
 `pgvector` extension is enabled and available for a future native column. At the
-expected corpus size for a single VPS (tens of thousands of chunks) this is fast
-and avoids a second embedding model service.
+cost of a second embedding model service; performance with a large corpus must
+be measured on the target VPS because all eligible chunks are scored in Python.
 
 ## 4. Inference & routing
 
 ```
 request ─► auth ─► quota ─► RAG/memory injection ─► router
-                                                  ├─ local (Ollama, semaphore=2)
+                                                  ├─ local (Ollama, semaphore=1)
                                                   └─ external providers (priority, retry)
                                                         └─ fallback on error/timeout
         ◄─ response + usage/cost record + audit
@@ -75,10 +74,10 @@ request ─► auth ─► quota ─► RAG/memory injection ─► router
 
 * Complexity heuristic: keyword scan for reasoning/coding/math terms →
   external when `ROUTER_DEFAULT=hybrid`.
-* Explicit `model` prefers a provider that lists it, otherwise the local model.
+* Explicit `model` affects provider preference but does not override the routing mode.
 * `allowed_providers` from the API key filters the candidate set.
-* Streaming always flushes tokens; usage for streaming is recorded by the
-  adapter when the provider returns usage.
+* Streaming follows the same allowed backends and does not fall back after tokens
+  have been emitted. Streaming token/cost usage is not currently recorded.
 
 ## 5. RAG pipeline
 
@@ -143,7 +142,7 @@ dashboard ──POST /v1/sandbox/jobs/{id}/exec──► backend
 ## 7b. AI builder (v1.2.0)
 
 ```
-user (dashboard / Telegram)
+user (dashboard / API)
    │ POST /v1/builds  "buatkan website company profile"
    ▼
 builder service ── plan ──► local model (JSON)  ──fallback──► template
@@ -153,7 +152,7 @@ builder service ── plan ──► local model (JSON)  ──fallback──�
    │             ├─► review (pause, admin approves)
    │             └─► block  (fail with reason)
    ▼
-archive ──► $KATSU_DATA_DIR/builds/<id>.zip ──► dashboard download / Telegram document
+archive ──► $KATSU_DATA_DIR/builds/<id>.zip ──► dashboard / API download
 ```
 
 * Builds are serialised (`asyncio.Semaphore(1)`) so a 4 vCPU box keeps answering
@@ -181,4 +180,4 @@ archive ──► $KATSU_DATA_DIR/builds/<id>.zip ──► dashboard download /
 `skills` stores a named system prompt `(name, system_prompt, temperature, user_id, is_enabled)`.
 `user_id` NULL marks a global skill. `POST /v1/chat/completions` resolves the
 requested skill and prepends its prompt as a `system` message before RAG
-context; Telegram/WhatsApp fall back to the skill named `default`.
+context.

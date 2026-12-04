@@ -10,6 +10,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
 
 from .agent_docs import PUBLIC_PATHS, build_llms_txt, build_meta
@@ -26,8 +27,6 @@ from .routers import (
     memory,
     sandbox,
     skills,
-    telegram,
-    whatsapp,
 )
 from .security import hash_password
 from .services import builds as builds_service
@@ -146,8 +145,6 @@ app = FastAPI(
         {"name": "memory", "description": "Per-user persistent facts."},
         {"name": "auth", "description": "Login, users, API keys."},
         {"name": "admin", "description": "Providers, models, settings, backup."},
-        {"name": "telegram", "description": "Telegram webhook and bot setup."},
-        {"name": "whatsapp", "description": "WhatsApp Cloud API webhook."},
     ],
 )
 
@@ -198,6 +195,7 @@ def custom_openapi():
 app.openapi = custom_openapi
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(SlowAPIMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -220,14 +218,23 @@ app.include_router(health.router)
 
 # Versioned API
 prefix = settings.api_prefix
+@app.get("/v1/docs/openapi.json", tags=["documentation"], summary="Download the OpenAPI schema")
+def download_openapi():
+    return JSONResponse(app.openapi(), headers={"Content-Disposition": 'attachment; filename="katsu-openapi.json"'})
+
+
+@app.get("/v1/docs/api.md", tags=["documentation"], summary="Download the API guide")
+def download_api_guide(request: Request):
+    return PlainTextResponse(build_llms_txt(app, _public_base(request)), media_type="text/markdown",
+                             headers={"Content-Disposition": 'attachment; filename="katsu-api-guide.md"'})
+
+
 app.include_router(auth.router, prefix=prefix)
 app.include_router(chat.router, prefix=prefix)
 app.include_router(memory.router, prefix=prefix)
 app.include_router(knowledge.router, prefix=prefix)
 app.include_router(skills.router, prefix=prefix)
 app.include_router(admin.router, prefix=prefix)
-app.include_router(telegram.router, prefix=prefix)
-app.include_router(whatsapp.router, prefix=prefix)
 app.include_router(sandbox.router, prefix=prefix)
 app.include_router(builds.router, prefix=prefix)
 
@@ -260,7 +267,8 @@ LANDING_PAGE = """<!doctype html>
   <ul>
     <li><span>Interactive API documentation</span><a href="/docs">/docs</a></li>
     <li><span>Health &amp; version</span><a href="/health">/health</a></li>
-    <li><span>OpenAPI schema</span><a href="/openapi.json">/openapi.json</a></li>
+    <li><span>Download OpenAPI schema</span><a href="/v1/docs/openapi.json">JSON</a></li>
+    <li><span>Download API guide</span><a href="/v1/docs/api.md">Markdown</a></li>
     <li><span>Guide for AI agents</span><a href="/llms.txt">/llms.txt</a></li>
     <li><span>Capabilities (JSON)</span><a href="/v1/meta">/v1/meta</a></li>
     <li><span>Chat completions</span><code>POST /v1/chat/completions</code></li>

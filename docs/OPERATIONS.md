@@ -102,8 +102,7 @@ Redis uses `maxmemory 256mb` + `allkeys-lru`.
 docker compose exec ollama ollama rm qwen2.5:3b
 ```
 
-Or via Dashboard → Models (pull/delete) and Settings
-(`ollama_default_model`). Only one model stays loaded
+Pull/delete via Dashboard → Models. Set `OLLAMA_DEFAULT_MODEL` in `.env` and restart the backend to change the default. Only one model stays loaded
 (`OLLAMA_MAX_LOADED_MODELS=1`); switching is automatic on request.
 
 ## 8. Database maintenance
@@ -160,7 +159,6 @@ sudo bash uninstall.sh --purge    # volumes, backups, .env (two confirmations)
 | Duplicate knowledge | fingerprints dedupe per owner — delete the old document first |
 | Certs not issued | DNS, ports 80/443, Cloudflare proxy mode |
 | Dashboard stuck on the login card after signing in | Fixed in 1.0.4 (the dashboard is on the new build after `git pull && docker compose up -d --build dashboard`). Hard-refresh the browser; the token alone does not re-render the layout. |
-| Telegram bot "not online" | A bot only receives messages through a webhook: `GET /v1/admin/telegram/status` (Dashboard → Telegram) shows whether the token is stored and which webhook is registered; then **Register webhook** with `https://<API_DOMAIN>/v1/telegram/webhook`. |
 | Opening the API domain downloads a file / shows garbage | `curl -sS -o /dev/null -D- https://<API_DOMAIN>/`. Expect `200` + `content-type: text/html`. If you see `application/octet-stream`, or a certificate issued by Cloudflare, you are not reaching Caddy: check `dig +short <API_DOMAIN>` (must be the VPS IP) and turn off the orange cloud, or set Cloudflare SSL mode to *Full (strict)*. Fixed in 1.0.3 for the app/Caddy body itself. |
 | `db` unhealthy / install aborts | `docker compose ps -a`; `docker compose logs --tail=100 db`. If the log ends with `could not read from input file: Is a directory`, `./database/init.sql` was a *directory* on the host (created by Docker because the file was missing): `rm -rf database && sudo bash install.sh` recreates it. Fixed for good in 1.0.2. |
 | `type "vector" does not exist` | `docker compose exec -T db psql -U katsu -d katsu -c 'CREATE EXTENSION IF NOT EXISTS vector;'` |
@@ -202,3 +200,12 @@ Notes:
   restart"). Users just press **Build sekarang** again — nothing is corrupted.
 * If the runner is unhealthy, builds fail fast with `sandbox tidak bisa
   dihubungi`. `./status.sh` now prints a **Builder sandbox** line.
+
+### 8 GB VPS profile
+
+Compose caps Ollama at 3.5 GiB and a single resident model, with one local
+inference at a time; the default 3B model prioritizes quality. Switch to the 1.5B model if latency
+or memory is too high, and measure on your VPS. Containers share the same physical 4 vCPUs: CPU limits are caps, not
+reservations. Watch `docker stats`, host RAM/swap and disk use during inference
+and builds; 300 GB disk capacity does not increase available RAM. The sandbox
+is capped at 1 GiB, so large builds may fail and require adjusted limits.

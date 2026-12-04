@@ -34,6 +34,8 @@ def me(user: User = Depends(get_current_user)):
 @router.post("/admin/users", response_model=UserOut, status_code=201)
 def create_user(payload: UserCreate, request: Request, db: Session = Depends(get_db),
                 admin: User = Depends(require_admin)):
+    if payload.role == "super_admin" and admin.role != "super_admin":
+        raise HTTPException(status_code=403, detail="Super admin required to grant this role")
     if db.query(User).filter(User.email == payload.email.lower()).first():
         raise HTTPException(status_code=409, detail="Email already registered")
     user = User(email=payload.email.lower(), password_hash=hash_password(payload.password),
@@ -56,6 +58,8 @@ def update_user(user_id: str, payload: UserUpdate, request: Request, db: Session
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if admin.role != "super_admin" and (user.role == "super_admin" or payload.role == "super_admin"):
+        raise HTTPException(status_code=403, detail="Super admin required to modify this account")
     if payload.role is not None:
         user.role = payload.role
     if payload.is_active is not None:
@@ -75,6 +79,8 @@ def delete_user(user_id: str, request: Request, db: Session = Depends(get_db),
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if user.role == "super_admin" and admin.role != "super_admin":
+        raise HTTPException(status_code=403, detail="Super admin required to delete this account")
     if user.id == admin.id:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
     audit(db, admin.id, "user.delete", user.email, request.client.host if request.client else "")

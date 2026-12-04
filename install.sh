@@ -104,17 +104,12 @@ KATSU_ADMIN_PASSWORD="${KATSU_ADMIN_PASSWORD:-$(load_defaults KATSU_ADMIN_PASSWO
 DNS_PROVIDER="${DNS_PROVIDER:-$(load_defaults DNS_PROVIDER manual)}"
 ENABLE_LOCAL="${ENABLE_LOCAL:-$(load_defaults ENABLE_LOCAL true)}"
 ENABLE_EXTERNAL="${ENABLE_EXTERNAL:-$(load_defaults ENABLE_EXTERNAL false)}"
-OLLAMA_DEFAULT_MODEL="${OLLAMA_DEFAULT_MODEL:-$(load_defaults OLLAMA_DEFAULT_MODEL qwen2.5:1.5b)}"
+OLLAMA_DEFAULT_MODEL="${OLLAMA_DEFAULT_MODEL:-$(load_defaults OLLAMA_DEFAULT_MODEL qwen2.5:3b)}"
 ROUTER_DEFAULT="${ROUTER_DEFAULT:-$(load_defaults ROUTER_DEFAULT hybrid)}"
 ROUTER_FALLBACK="${ROUTER_FALLBACK:-$(load_defaults ROUTER_FALLBACK true)}"
 RESEARCH_ENABLED="${RESEARCH_ENABLED:-$(load_defaults RESEARCH_ENABLED false)}"
 RESEARCH_INTERVAL_HOURS="${RESEARCH_INTERVAL_HOURS:-$(load_defaults RESEARCH_INTERVAL_HOURS 6)}"
 RESEARCH_REQUIRE_APPROVAL="${RESEARCH_REQUIRE_APPROVAL:-$(load_defaults RESEARCH_REQUIRE_APPROVAL true)}"
-TELEGRAM_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-$(load_defaults TELEGRAM_BOT_TOKEN '')}"
-TELEGRAM_WEBHOOK_SECRET="${TELEGRAM_WEBHOOK_SECRET:-$(load_defaults TELEGRAM_WEBHOOK_SECRET '')}"
-WHATSAPP_ACCESS_TOKEN="${WHATSAPP_ACCESS_TOKEN:-$(load_defaults WHATSAPP_ACCESS_TOKEN '')}"
-WHATSAPP_PHONE_NUMBER_ID="${WHATSAPP_PHONE_NUMBER_ID:-$(load_defaults WHATSAPP_PHONE_NUMBER_ID '')}"
-WHATSAPP_VERIFY_TOKEN="${WHATSAPP_VERIFY_TOKEN:-$(load_defaults WHATSAPP_VERIFY_TOKEN '')}"
 BACKUP_DIR="${BACKUP_DIR:-$(load_defaults BACKUP_DIR "${PROJECT_DIR}/backups")}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-$(load_defaults BACKUP_RETENTION_DAYS 7)}"
 BACKUP_ENABLE_CRON="${BACKUP_ENABLE_CRON:-false}"
@@ -126,7 +121,6 @@ wizard_domain
 wizard_admin
 wizard_ai
 wizard_learning
-wizard_integrations
 wizard_backup
 
 # A stack with no inference backend cannot answer /chat/completions at all.
@@ -134,7 +128,7 @@ if [[ "$ENABLE_LOCAL" != "true" && "$ENABLE_EXTERNAL" != "true" ]]; then
   warn "No inference backend enabled — /chat/completions will return an error until you add a provider."
   if [[ "${NON_INTERACTIVE}" != "1" ]] && ask_yn "Enable local AI now (recommended)?" "y"; then
     ENABLE_LOCAL="true"
-    OLLAMA_DEFAULT_MODEL="${OLLAMA_DEFAULT_MODEL:-qwen2.5:1.5b}"
+    OLLAMA_DEFAULT_MODEL="${OLLAMA_DEFAULT_MODEL:-qwen2.5:3b}"
   fi
 fi
 # "external" routing without any external provider would fail every request.
@@ -225,7 +219,8 @@ write_env BUILD_STEP_TIMEOUT 300
 write_env BUILD_DAILY_LIMIT 5
 write_env BUILD_MAX_ZIP_MB 50
 write_env OLLAMA_TIMEOUT 180
-write_env OLLAMA_MAX_CONCURRENT 2
+write_env OLLAMA_MAX_CONCURRENT 1
+write_env OLLAMA_NUM_THREADS "${OLLAMA_NUM_THREADS:-$(load_defaults OLLAMA_NUM_THREADS 3)}"
 write_env OLLAMA_CONTEXT_LENGTH 4096
 write_env ROUTER_DEFAULT "$ROUTER_DEFAULT"
 write_env ROUTER_FALLBACK "$ROUTER_FALLBACK"
@@ -235,11 +230,6 @@ write_env RAG_TOP_K 5
 write_env RESEARCH_ENABLED "$RESEARCH_ENABLED"
 write_env RESEARCH_INTERVAL_HOURS "$RESEARCH_INTERVAL_HOURS"
 write_env RESEARCH_REQUIRE_APPROVAL "$RESEARCH_REQUIRE_APPROVAL"
-write_env TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN"
-write_env TELEGRAM_WEBHOOK_SECRET "$TELEGRAM_WEBHOOK_SECRET"
-write_env WHATSAPP_ACCESS_TOKEN "$WHATSAPP_ACCESS_TOKEN"
-write_env WHATSAPP_PHONE_NUMBER_ID "$WHATSAPP_PHONE_NUMBER_ID"
-write_env WHATSAPP_VERIFY_TOKEN "$WHATSAPP_VERIFY_TOKEN"
 write_env BACKUP_DIR "$BACKUP_DIR"
 write_env BACKUP_RETENTION_DAYS "$BACKUP_RETENTION_DAYS"
 write_env BACKUP_REMOTE "$BACKUP_REMOTE"
@@ -360,7 +350,7 @@ if [[ "$ENABLE_LOCAL" == "true" ]]; then
   if [[ "$OLLAMA_READY" != "1" ]]; then
     warn "Ollama did not become ready in time. Start it and pull the model later:"
     warn "  docker compose up -d ollama && docker compose exec ollama ollama pull ${OLLAMA_DEFAULT_MODEL}"
-  elif docker compose exec -T ollama ollama list 2>/dev/null | grep -q "${OLLAMA_DEFAULT_MODEL%%:*}"; then
+  elif docker compose exec -T ollama ollama list 2>/dev/null | awk -v model="$OLLAMA_DEFAULT_MODEL" '$1 == model {found=1} END {exit !found}'; then
     success "Model already present — skipping download"
   elif [[ "$NON_INTERACTIVE" == "1" ]] || ask_yn "Download ${OLLAMA_DEFAULT_MODEL} now (~1–2 GB)?" "y"; then
     info "Pulling ${OLLAMA_DEFAULT_MODEL} (this can take several minutes)..."
@@ -375,7 +365,7 @@ if [[ "$ENABLE_LOCAL" == "true" ]]; then
 
   # Vision (images) is optional: a separate multimodal model is required.
   VISION_MODEL="${OLLAMA_VISION_MODEL:-qwen2.5vl:3b}"
-  if docker compose exec -T ollama ollama list 2>/dev/null | grep -q "${VISION_MODEL%%:*}"; then
+  if docker compose exec -T ollama ollama list 2>/dev/null | awk -v model="$VISION_MODEL" '$1 == model {found=1} END {exit !found}'; then
     success "Vision model already present (${VISION_MODEL})"
   elif [[ "$NON_INTERACTIVE" != "1" ]] && ask_yn "Also download the vision model ${VISION_MODEL} (~3 GB, for image input)?" "n"; then
     if docker compose exec -T ollama ollama pull "$VISION_MODEL"; then
@@ -530,7 +520,7 @@ ${C_BOLD}Next steps:${C_RESET}
   1. Open ${ADMIN_URL} and sign in.
   2. Add external providers under Providers (optional) and test them.
   3. Point DNS at this server if you have not yet (HTTPS turns on automatically).
-  4. Connect Telegram/WhatsApp under their pages, or leave them disabled.
+  4. Download the OpenAPI schema from the dashboard or /v1/docs/openapi.json.
 
 EOF
 

@@ -76,13 +76,6 @@ def job_dir(job: str, create: bool = True) -> Path:
     return path
 
 
-def _truncate(text: str) -> tuple[str, bool]:
-    raw = text.encode("utf-8", errors="replace")
-    if len(raw) <= MAX_OUTPUT_BYTES:
-        return text, False
-    return raw[:MAX_OUTPUT_BYTES].decode("utf-8", errors="replace"), True
-
-
 class ExecRequest(BaseModel):
     cmd: str = Field(min_length=1, max_length=8000)
     timeout: int = Field(default=DEFAULT_TIMEOUT, ge=1, le=MAX_TIMEOUT)
@@ -142,19 +135,30 @@ async def exec_command(job: str, payload: ExecRequest):
             # `npm install`-style children would keep running in the background.
             start_new_session=True,
         )
+        async def capture(stream):
+            data = bytearray()
+            truncated = False
+            while chunk := await stream.read(65536):
+                remaining = max(0, MAX_OUTPUT_BYTES - len(data))
+                data.extend(chunk[:remaining])
+                truncated |= len(chunk) > remaining
+            return bytes(data).decode("utf-8", errors="replace"), truncated
+
+        readers = [asyncio.create_task(capture(proc.stdout)), asyncio.create_task(capture(proc.stderr))]
+        completed = asyncio.gather(proc.wait(), *readers)
         try:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=payload.timeout)
+            _, (stdout, cut_out), (stderr, cut_err) = await asyncio.wait_for(
+                asyncio.shield(completed), timeout=payload.timeout
+            )
             timed_out = False
         except asyncio.TimeoutError:
             try:
-                os.killpg(os.getpgid(proc.pid), 9)
-            except (ProcessLookupError, PermissionError):
-                proc.kill()
-            out, err = await proc.communicate()
+                os.killpg(proc.pid, 9)
+            except ProcessLookupError:
+                pass
+            _, (stdout, cut_out), (stderr, cut_err) = await completed
             timed_out = True
 
-    stdout, cut_out = _truncate((out or b"").decode("utf-8", errors="replace"))
-    stderr, cut_err = _truncate((err or b"").decode("utf-8", errors="replace"))
     return {
         "exit_code": proc.returncode,
         "stdout": stdout,

@@ -31,12 +31,13 @@ machine-readable descriptions it can read *before* it writes code:
 | Path | What it contains |
 | --- | --- |
 | `GET /llms.txt` | Plain-text guide: auth, core flow, exact endpoints (generated from the live schema), status machine, errors, limits, the rules about secrets |
+| `GET /v1/docs/api.md` | Download the API guide as Markdown |
+| `GET /v1/docs/openapi.json` | Download the live OpenAPI schema as `katsu-openapi.json` |
 | `GET /openapi.json` | OpenAPI 3.1 with `components.securitySchemes.HTTPBearer` and per-operation `security`, so generated clients are correct |
 | `GET /v1/meta` | JSON: version, auth schemes, `capabilities[]`, `docs{}` links, `limits{}`, `endpoints[]` with `auth: true/false` |
 
 `docs/AGENT_API.md` in this repository is the long form (full request *and*
-response bodies, streaming, vision, builds, errors, limits, and a Telegram bot
-that keeps the key on the server). `scripts/katsu_client.py` is a stdlib
+response bodies, streaming, vision, builds, errors and limits). `scripts/katsu_client.py` is a stdlib
 reference client an agent can copy.
 
 > Never put an API key in a prompt or a chat log. Generate code that reads
@@ -68,9 +69,7 @@ Human-friendly entry points (not part of the JSON API):
 8. [Knowledge base (RAG)](#knowledge-base-rag)
 9. [Admin: providers & models](#admin-providers--models)
 10. [Admin: web research](#admin-web-research)
-11. [Admin: fine-tuning](#admin-fine-tuning)
-12. [Admin: settings, logs, backup](#admin-settings-logs-backup)
-13. [Messaging integrations](#messaging-integrations)
+12. [Admin: logs and backup](#admin-logs-and-backup)
 14. [AI builder (request → ZIP)](#ai-builder-request--zip)
 15. [Sandbox (build & ship a ZIP)](#sandbox-build--ship-a-zip)
 16. [Health](#health)
@@ -120,7 +119,7 @@ Returns the current user: `{id, email, role, is_active, display_name}`.
 Admin role required. Roles:
 
 * `super_admin` — everything, including other admins.
-* `admin` — tenant-wide visibility, providers, research, settings, logs.
+* `admin` — tenant-wide visibility, providers, research and logs.
 * `user` — own API keys, memory, documents; can use global knowledge.
 
 ---
@@ -141,6 +140,9 @@ The raw key is returned **once** at creation/rotation.
 (`[]` = all). Quotas are counted per key and reset daily/monthly.
 
 ---
+
+API-key quotas are reserved before inference for both streamed and non-streamed
+requests. Failed or disconnected requests still consume a quota unit.
 
 ## Inference
 
@@ -214,9 +216,12 @@ Routing behaviour (`ROUTER_DEFAULT`):
 | `local` | Always local; error `502` if unavailable |
 | `external` | Always external providers by priority |
 
-Fallback (`ROUTER_FALLBACK=true`) tries local, then providers in priority order,
-then the next provider on timeout/error. Streaming prefers local, then the
-highest-priority provider. Usage and estimated cost are recorded for every call.
+Only backends enabled by `ENABLE_LOCAL` and `ENABLE_EXTERNAL` are eligible. In
+`hybrid` mode, fallback can try the other eligible backend after a failure when
+`ROUTER_FALLBACK=true`; `local` and `external` modes never cross that boundary.
+Streaming follows the same policy and will not switch providers after producing
+tokens. API key quota is charged for both modes, but streaming token/cost usage
+is not currently recorded; non-streaming calls record usage and estimated cost.
 
 ---
 
@@ -321,8 +326,7 @@ curl -s https://<API_DOMAIN>/v1/chat/completions \
   -H "Authorization: Bearer $KATSU_API_KEY" -H 'Content-Type: application/json' \
   -d '{"model":"auto","skill":"katsu-assistant","messages":[{"role":"user","content":"Halo"}]}'
 ```
-`404` for an unknown skill, `400` when the skill is disabled. Telegram and
-WhatsApp automatically use the enabled skill named `default` when it exists.
+`404` for an unknown skill, `400` when the skill is disabled.
 
 ## Knowledge base (RAG)
 
@@ -419,54 +423,15 @@ until approved.
 
 ---
 
-## Admin: fine-tuning
-
-| Method | Path | Body / Notes |
-| --- | --- | --- |
-| GET | `/admin/finetune/datasets` | list datasets |
-| POST | `/admin/finetune/datasets` | `{name, version}` |
-| POST | `/admin/finetune/datasets/{id}/import` | multipart JSONL, validated |
-| GET | `/admin/finetune/datasets/{id}/export` | JSONL download |
-| GET | `/admin/finetune/jobs` | training job records |
-| POST | `/admin/finetune/jobs` | `{name, dataset_id?, method: lora\|qlora, base_model, config}` |
-
-Training does **not** run on the VPS. Jobs produce a configuration + dataset for
-external GPU infrastructure; import the resulting artifact as a new model in
-your serving stack.
-
----
-
-## Admin: settings, logs, backup
+## Admin: logs and backup
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/admin/settings` | key/value store; secrets returned as `********` |
-| PUT | `/admin/settings` | `{key, value}`; sending `********` keeps the stored secret |
 | GET | `/admin/logs?limit=100` | audit log (max 500) |
 | POST | `/admin/backup` | triggers host script if mounted, else explains |
 | GET | `/admin/backup/export` | portable JSON dump of all tables (attachment) |
 
-Settings stored here override `.env` for integration credentials
-(`telegram_bot_token`, `whatsapp_access_token`, …) without a restart.
-
----
-
-## Messaging integrations
-
-| Method | Path | Notes |
-| --- | --- | --- |
-| POST | `/telegram/webhook` | Telegram Bot API updates (secret header enforced if configured) |
-| POST | `/whatsapp/webhook` | WhatsApp Cloud API messages |
-| GET | `/whatsapp/webhook` | Meta verification challenge |
-| GET | `/admin/telegram/links` | linked Telegram users |
-| DELETE | `/admin/telegram/links/{id}` | unlink |
-| POST | `/admin/telegram/test` | `{chat_id, text?}` real Bot API send |
-| POST | `/admin/telegram/set-webhook` | `{url}` registers webhook |
-| GET | `/admin/whatsapp/links` | numbers + opt-in state |
-| DELETE | `/admin/whatsapp/links/{id}` | unlink |
-| POST | `/admin/whatsapp/test` | `{to, text?}` real Cloud API send |
-
-See `integrations/telegram/README.md` and `integrations/whatsapp/README.md`.
+Runtime configuration is managed via `.env` and container restart.
 
 ---
 
@@ -529,16 +494,6 @@ remote script into a shell.
 
 Cancel stops the run (and wipes the workspace); delete also removes the stored
 ZIP and the record. `204` on success.
-
-### Telegram
-
-```
-/build buatkan website portfolio 3 halaman
-/builds          # daftar build terakhir
-```
-
-The bot replies with progress, then sends the ZIP as a **document** (Telegram caps
-documents at ~50 MB; larger results point to the dashboard).
 
 ### How a build runs
 

@@ -10,16 +10,12 @@ import Usage from './pages/Usage.jsx'
 import Knowledge from './pages/Knowledge.jsx'
 import Learning from './pages/Learning.jsx'
 import Memory from './pages/Memory.jsx'
-import Finetune from './pages/Finetune.jsx'
 import Skills from './pages/Skills.jsx'
 import Playground from './pages/Playground.jsx'
 import Builder from './pages/Builder.jsx'
 import Builds from './pages/Builds.jsx'
-import Telegram from './pages/Telegram.jsx'
-import WhatsApp from './pages/WhatsApp.jsx'
 import SecurityLogs from './pages/SecurityLogs.jsx'
 import Backup from './pages/Backup.jsx'
-import Settings from './pages/Settings.jsx'
 
 // Grouped navigation: the admin panel is wide, so the sidebar is organised by
 // job-to-be-done instead of one long list of pages.
@@ -45,7 +41,6 @@ const NAV = [
       ['/knowledge', 'Knowledge base'],
       ['/memory', 'Memory'],
       ['/learning', 'Web learning'],
-      ['/finetune', 'Fine-tuning'],
     ],
   },
   {
@@ -58,17 +53,9 @@ const NAV = [
     ],
   },
   {
-    group: 'Integrations',
-    items: [
-      ['/telegram', 'Telegram bot'],
-      ['/whatsapp', 'WhatsApp'],
-    ],
-  },
-  {
     group: 'System',
     items: [
       ['/backup', 'Backup & restore'],
-      ['/settings', 'Settings'],
     ],
   },
 ]
@@ -241,12 +228,11 @@ export default function App() {
             <Route path="/knowledge" element={<Knowledge />} />
             <Route path="/learning" element={<Learning />} />
             <Route path="/memory" element={<Memory />} />
-            <Route path="/finetune" element={<Finetune />} />
-            <Route path="/telegram" element={<Telegram />} />
-            <Route path="/whatsapp" element={<WhatsApp />} />
+
+
+
             <Route path="/logs" element={<SecurityLogs />} />
             <Route path="/backup" element={<Backup />} />
-            <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<Overview />} />
           </Routes>
         </main>

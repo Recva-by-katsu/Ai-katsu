@@ -34,11 +34,10 @@ model runtime, backend or worker.
   allow-lists.
 * **Roles**: `super_admin` > `admin` > `user`. Admin endpoints use
   `require_admin`, destructive user management uses `require_super_admin` where
-  appropriate.
+  appropriate. Only super admins may grant or modify the super-admin role.
 * **Failed logins** return a generic `401` (no account enumeration).
 * **Audit log**: logins, user/role changes, key creation/rotation/revocation,
-  uploads, provider changes, research runs, settings changes and integration
-  linking are recorded with actor, action, detail and IP.
+  uploads, provider changes and research runs are recorded with actor, action, detail and IP.
 
 Recommended hardening:
 
@@ -52,7 +51,7 @@ Recommended hardening:
 
 | Secret | Storage |
 | --- | --- |
-| `.env` (DB password, `SECRET_KEY`, admin bootstrap, integration tokens) | mode `600`, root-only, git-ignored |
+| `.env` (DB password, `SECRET_KEY`, admin bootstrap) | mode `600`, root-only, git-ignored |
 | Provider API keys | encrypted (HMAC-derived stream cipher) in the database |
 | API keys | SHA-256 hash only |
 | Initial API key | `.initial-api-key`, mode `600`, printed once |
@@ -65,8 +64,11 @@ Rules the project follows:
   appears in source.
 * Installer logs (`/var/log/katsu-install.log`, mode 600) never contain secret
   values — only “configured (value redacted)” markers.
-* Dashboard settings API masks secret values as `********`; submitting the mask
-  keeps the stored value instead of overwriting it with a literal.
+
+Provider-key encryption is a legacy HMAC-derived stream without ciphertext
+authentication; migrate it to an authenticated scheme before relying on it for
+high-security deployments. It uses `SECRET_KEY`, so rotating that key also makes
+existing provider credentials unreadable; re-enter them after rotation.
 
 Rotating secrets:
 
@@ -101,7 +103,6 @@ curl -X POST https://$API_DOMAIN/v1/api-keys/<id>/rotate \
 * Uploads: extension allow-list (`.pdf .txt .docx .md .markdown .html .htm`),
   size cap (25 MB), empty-file rejection, extraction failure → `422`.
 * File names are stored as titles only; nothing is executed or shelled.
-* JSONL dataset import validates structure before persisting.
 
 ---
 
@@ -113,7 +114,6 @@ curl -X POST https://$API_DOMAIN/v1/api-keys/<id>/rotate \
   `is_approved`). Admins may see all, by design.
 * Chat, memory, knowledge, usage and key endpoints enforce ownership before
   read/write; cross-tenant IDs return `404`.
-* WhatsApp/Telegram links map a chat id to exactly one KATSU user.
 
 ---
 
@@ -133,8 +133,7 @@ The research fetcher (`backend/app/services/research.py`) enforces:
    “you are now…”, tool/role injection markers) are redacted before indexing.
 7. **Approval gate**: with `RESEARCH_REQUIRE_APPROVAL=true` (default), fetched
    knowledge is stored but not searchable until an admin approves it.
-8. **No weight modification**: web learning only writes RAG rows. Fine-tuning is
-   a separate, admin-initiated workflow.
+8. **No weight modification**: web learning only writes RAG rows.
 
 No CAPTCHA solving, no login/authentication bypass, no headless browser with
 host access. HTTP-based extraction is the default; a browser container is not
@@ -152,17 +151,18 @@ system prompt instructs the model to cite `[n]` sources and say when unsure.
 * slowapi rate limit per **real client IP** (`120/min` default). The limiter
   reads the first `X-Forwarded-For` entry written by Caddy/nginx (the backend is
   never published directly), so clients do not collapse into one shared bucket
-  and the limit cannot be spoofed from the internet without traversing our proxy.
+  This relies on the proxy sanitizing untrusted forwarding headers; do not expose
+  the backend directly, and re-check trusted proxy configuration if topology changes.
 * Per-key daily/monthly quotas; exceeding them returns `429` **before**
   inference — never silently spending beyond limits.
-* Ollama concurrency semaphore (`OLLAMA_MAX_CONCURRENT=2`), one resident model,
+* Ollama concurrency semaphore (`OLLAMA_MAX_CONCURRENT=1`), one resident model,
   context length cap (`4096`).
-* Container limits: backend 2 CPU / 2 GB, Ollama 2 CPU / 3 GB, worker 0.5 CPU /
-  512 MB, dashboard 0.5 CPU / 256 MB, DB 1 CPU / 1 GB.
+* Container limits: backend 1.5 CPU / 1280 MiB, Ollama 3 CPU / 3584 MiB, worker 0.5 CPU /
+  256 MiB, dashboard 0.5 CPU / 128 MiB, DB 1 CPU / 768 MiB, sandbox 1.5 CPU / 1 GiB.
 * Research runs cap pages per cycle and sleep between fetches so interactive
   requests keep priority. One worker only.
 * Upload cap, fetch size cap, redirect cap, request timeouts on every external
-  call (providers, Telegram, WhatsApp, Cloudflare).
+  call (providers, Cloudflare).
 * Log rotation: Docker `json-file` with `max-size=10m`, `max-file=3`.
 
 ---
@@ -233,6 +233,12 @@ command.
 container only — never a host path. `DELETE /v1/builds/{id}` removes the ZIP and
 wipes the sandbox workspace.
 
+**Important:** regex command checks are not a security boundary. Jobs share a
+container, workspace volume and network with other services. Untrusted code can
+bypass textual checks; do not expose the builder to untrusted users. For stronger
+isolation use per-job containers and enforced network restrictions, or disable it
+with `BUILD_ENABLED=false` and `SANDBOX_ENABLED=false`.
+
 Known limitation, stated plainly: the runner **has outbound network access**
 because the operator authorised installing packages and pulling tools from
 GitHub/PyPI/npm. That is a supply-chain surface, not a container escape: vet
@@ -268,8 +274,6 @@ Verified by automated tests / build:
 * SSRF rejection of `169.254.169.254` source URLs (`400`).
 * Invalid upload types rejected (`400`); unreadable content (`422`).
 * Tenant isolation in memory and knowledge list/search paths.
-* Secret masking in settings API; masked writes do not overwrite secrets.
-* WhatsApp verification token rejection (`403`) and opt-in webhook handling.
 * Sandbox vetting: dangerous commands blocked, network installs gated by
   approval, invalid job ids rejected, empty workspace `404`, ZIP round trip.
 * Builder: safe installs auto-run, unknown hosts pause the build, escapes fail
@@ -281,7 +285,7 @@ Verified by automated tests / build:
 
 Reviewed but **not** executed in the build environment (see
 `docs/TESTING.md`): live TLS issuance, firewall behaviour on UpCloud, real
-Telegram/WhatsApp delivery, penetration testing, load testing, and backup
+penetration testing, load testing, and backup
 restore on a real VPS.
 
 ---

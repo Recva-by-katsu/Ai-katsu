@@ -23,8 +23,8 @@ PUBLIC_PATHS = {
     "/llms.txt",
     "/v1/meta",
     "/v1/auth/login",
-    "/v1/telegram/webhook",
-    "/v1/whatsapp/webhook",
+    "/v1/docs/openapi.json",
+    "/v1/docs/api.md",
     "/openapi.json",
     "/docs",
     "/docs/oauth2-redirect",
@@ -52,13 +52,13 @@ ERRORS = [
     ("409", "Conflict", "Build not ready yet, or waiting for approval / sandbox busy.", "Poll again with backoff; approval is a human step."),
     ("413", "Payload too large", "Upload or archive over the cap.", "Shrink the file; see limits below."),
     ("422", "Validation error", "Pydantic rejected the body (fields listed in `detail`).", "Read `detail[].loc` and fix exactly those fields."),
-    ("429", "Rate limited / quota", "Per-minute limit or daily build/quota exhausted.", "Back off; quotas reset on a rolling 24 h window."),
+    ("429", "Rate limited / quota", "Per-minute limit or daily build/quota exhausted.", "Back off; API key quotas reset at UTC day/month boundaries; build quota is rolling 24 h."),
     ("502", "Upstream failure", "No inference backend, sandbox unreachable.", "Retry once, then surface it; check /health."),
     ("503", "Disabled", "Sandbox/builder switched off or `SANDBOX_TOKEN` missing.", "Ask the operator; do not retry in a loop."),
 ]
 
 LIMITS = [
-    ("Chat", "`RATE_LIMIT_PER_MINUTE` (default 120/min per key), `OLLAMA_MAX_CONCURRENT` local slots."),
+    ("Chat", "`RATE_LIMIT_PER_MINUTE` (default 120/min per client IP), `OLLAMA_MAX_CONCURRENT` local slots."),
     ("Images", "base64 `data:` URLs only (remote URLs refused), 10 MB each, needs `qwen2.5vl:3b`."),
     ("Uploads", "`MAX_UPLOAD_MB` (25) per file; archives expand to 50 files / 100 MB."),
     ("Builds", "`BUILD_DAILY_LIMIT` (5 per user / 24 h), `BUILD_MAX_STEPS` (12 commands), "
@@ -99,7 +99,7 @@ Capabilities JSON: /v1/meta     Human guide: docs/AGENT_API.md
 
 ## Authentication
 
-Every `/v1/*` call except `/v1/auth/login`, `/v1/meta` and the webhooks needs:
+Every `/v1/*` call except `/v1/auth/login`, `/v1/meta` needs:
 
     Authorization: Bearer <token>
 
@@ -157,24 +157,6 @@ Rules for an AI agent:
 
 {limits}
 
-## Building a Telegram bot on top of this API
-
-The recommended shape (works from any language, no key inside the AI chat):
-
-1. Create an API key in the dashboard.
-2. Put it in the bot host's environment as `KATSU_API_KEY`, together with
-   `TELEGRAM_BOT_TOKEN`.
-3. The bot calls `POST /v1/chat/completions` for chat and `POST /v1/builds` for
-   "buatkan ..."; it polls `GET /v1/builds/{{id}}` until `ready`, then downloads
-   the ZIP and sends it with `sendDocument`.
-4. `waiting_approval` means a human admin must approve the risky step in
-   Dashboard → AI builder. Tell the user instead of retrying.
-
-A working, dependency-free implementation lives in
-`integrations/telegram/bot_ai.py` (long polling, `/chat`, `/build`, `/builds`,
-`/help`). Katsu also has a server-side webhook mode:
-`integrations/telegram/set_webhook.py` + Dashboard → Telegram bot.
-
 ## Notes that save time
 
 - `model: "auto"` lets the router choose local vs external; pin a model only when
@@ -215,11 +197,13 @@ def build_meta(app: FastAPI, version: str) -> dict:
             "skills (named system prompts)",
             "memory (per-user facts)",
             "knowledge base / RAG (pdf, docx, txt, md, html, zip)",
-            "ai builder (prompt -> project -> ZIP, delivered by API or Telegram)",
+            "ai builder (prompt -> project -> ZIP, delivered by API)",
             "sandbox console (admin: run vetted commands, download workspace)",
         ],
         "docs": {
             "openapi": "/openapi.json",
+            "openapi_download": "/v1/docs/openapi.json",
+            "guide_download": "/v1/docs/api.md",
             "swagger": "/docs",
             "llms_txt": "/llms.txt",
         },

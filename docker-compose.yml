@@ -30,8 +30,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "2.0"
-          memory: 2G
+          cpus: "1.5"
+          memory: 1280M
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
       interval: 30s
@@ -51,7 +51,7 @@ services:
       resources:
         limits:
           cpus: "0.5"
-          memory: 256M
+          memory: 128M
 
   db:
     image: pgvector/pgvector:pg16
@@ -83,13 +83,17 @@ services:
       resources:
         limits:
           cpus: "1.0"
-          memory: 1G
+          memory: 768M
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
     logging: *default-logging
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    deploy:
+      resources:
+        limits:
+          memory: 384M
     volumes:
       - redisdata:/data
     expose:
@@ -116,8 +120,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "2.0"
-          memory: 3G
+          cpus: "3.0"
+          memory: 3584M
 
   # Isolated build/execute runner. The AI uses it to generate projects, render
   # video and hand results back as a ZIP. No published ports, no host mounts, no
@@ -137,8 +141,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "2.0"
-          memory: 2G
+          cpus: "1.5"
+          memory: 1G
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8100/health"]
       interval: 30s
@@ -161,7 +165,7 @@ services:
       resources:
         limits:
           cpus: "0.5"
-          memory: 512M
+          memory: 256M
 
   caddy:
     image: caddy:2-alpine

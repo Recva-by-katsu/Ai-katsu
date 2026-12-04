@@ -122,59 +122,6 @@ def test_research_ssrf_blocked(client, auth_headers):
     assert r.status_code == 400
 
 
-def test_whatsapp_verify(client):
-    r = client.get("/v1/whatsapp/webhook")
-    assert r.status_code == 403
-
-
-def test_telegram_webhook_ok(client):
-    r = client.post("/v1/telegram/webhook", json={"message": {"chat": {"id": 1}, "text": "/start"}})
-    assert r.status_code == 200
-
-
-def test_settings_masks_secrets(client, auth_headers):
-    r = client.put("/v1/admin/settings", headers=auth_headers,
-                   json={"key": "telegram_bot_token", "value": "123456:REAL-SECRET"})
-    assert r.status_code == 200
-    r = client.get("/v1/admin/settings", headers=auth_headers)
-    assert r.json()["telegram_bot_token"] == "********"
-    # A masked placeholder must never overwrite the stored secret
-    client.put("/v1/admin/settings", headers=auth_headers,
-               json={"key": "telegram_bot_token", "value": "********"})
-    from app.database import SessionLocal
-    from app.models import Setting
-    db = SessionLocal()
-    try:
-        assert db.query(Setting).filter(Setting.key == "telegram_bot_token").first().value == "123456:REAL-SECRET"
-    finally:
-        db.close()
-
-
-def test_messaging_links_endpoints(client, auth_headers):
-    assert client.get("/v1/admin/telegram/links", headers=auth_headers).status_code == 200
-    assert client.get("/v1/admin/whatsapp/links", headers=auth_headers).status_code == 200
-
-
-def test_whatsapp_opt_in_creates_pending_link(client):
-    payload = {
-        "entry": [{"changes": [{"value": {"messages": [
-            {"from": "628123456789", "id": "wamid.test", "type": "text", "text": {"body": "OPT IN"}}
-        ]}}]}]
-    }
-    r = client.post("/v1/whatsapp/webhook", json=payload)
-    assert r.status_code == 200
-    from app.database import SessionLocal
-    from app.models import WhatsAppLink
-    db = SessionLocal()
-    try:
-        link = db.query(WhatsAppLink).filter(WhatsAppLink.whatsapp_id == "628123456789").first()
-        assert link is not None
-        assert link.opted_in is True
-        assert link.user_id is None
-    finally:
-        db.close()
-
-
 def test_backup_export_contains_tables(client, auth_headers):
     r = client.get("/v1/admin/backup/export", headers=auth_headers)
     assert r.status_code == 200
@@ -258,29 +205,6 @@ def test_health_reports_the_same_version_as_the_app(client):
     r = client.get("/health")
     assert r.status_code == 200
     assert r.json()["version"] == __version__
-
-
-def test_telegram_status_explains_missing_token(client, auth_headers):
-    """The status endpoint must not call Telegram when no token is configured."""
-    # Another test may have stored a token; remove it so this case is deterministic
-    # (and so no real request to api.telegram.org is made).
-    from app.database import SessionLocal
-    from app.models import Setting
-
-    db = SessionLocal()
-    try:
-        db.query(Setting).filter(Setting.key == "telegram_bot_token").delete()
-        db.commit()
-    finally:
-        db.close()
-
-    r = client.get("/v1/admin/telegram/status", headers=auth_headers)
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["token_configured"] is False
-    assert body["ok"] is False
-    assert "expected_webhook_url" in body
-    assert "token" in body["error"].lower()
 
 
 # --------------------------------------------------------------------------- #
@@ -458,3 +382,139 @@ def test_zip_without_supported_files_is_rejected(client, auth_headers):
                     data={"collection": "zip-empty"})
     assert r.status_code == 422
     assert "No supported documents" in r.json()["detail"]
+
+
+def test_removed_features_are_not_exposed(client):
+    paths = client.get('/openapi.json').json()['paths']
+    assert not any('telegram' in p or 'whatsapp' in p or 'finetune' in p for p in paths)
+    for path in ('/v1/telegram/webhook', '/v1/whatsapp/webhook', '/v1/admin/finetune/jobs'):
+        assert client.get(path).status_code == 404
+
+
+def test_streaming_reserves_api_key_quota(client, auth_headers, monkeypatch):
+    from app.routers import chat
+
+    async def fake_stream(*args, **kwargs):
+        yield 'hello'
+
+    monkeypatch.setattr(chat, 'route_chat_stream', fake_stream)
+    key = client.post('/v1/api-keys', headers=auth_headers,
+                      json={'name': 'stream-quota', 'daily_limit': 1, 'monthly_limit': 5}).json()['raw_key']
+    headers = {'Authorization': f'Bearer {key}'}
+    body = {'model': 'auto', 'messages': [{'role': 'user', 'content': 'hi'}], 'stream': True}
+    assert client.post('/v1/chat/completions', headers=headers, json=body).status_code == 200
+    assert client.post('/v1/chat/completions', headers=headers, json=body).status_code == 429
+
+
+def test_admin_cannot_grant_or_modify_super_admin(client, auth_headers, admin_user):
+    r = client.post('/v1/admin/users', headers=auth_headers,
+                    json={'email': 'limited-admin@example.com', 'password': 'test-password', 'role': 'admin'})
+    assert r.status_code == 201
+    from app.security import create_access_token
+    limited = {'Authorization': 'Bearer ' + create_access_token(r.json()['id'], 'admin')}
+    assert client.post('/v1/admin/users', headers=limited,
+                       json={'email': 'bad@example.com', 'password': 'test-password', 'role': 'super_admin'}).status_code == 403
+    assert client.patch(f'/v1/admin/users/{admin_user.id}', headers=limited,
+                        json={'is_active': False}).status_code == 403
+
+
+def test_default_rate_limit_is_enforced(client):
+    from app.main import limiter
+    headers = {'x-forwarded-for': '203.0.113.177'}
+    limiter.reset()
+    try:
+        responses = [client.get('/v1/meta', headers=headers).status_code for _ in range(121)]
+        assert responses[:120] == [200] * 120
+        assert responses[-1] == 429
+    finally:
+        limiter.reset()
+
+
+def test_ollama_model_pull_and_delete_send_correct_requests(client, auth_headers, monkeypatch):
+    from app.routers import admin
+    calls = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            pass
+        async def post(self, url, json):
+            calls.append(('POST', url, json))
+            return FakeResponse()
+        async def request(self, method, url, json):
+            calls.append((method, url, json))
+            return FakeResponse()
+
+    monkeypatch.setattr(admin.httpx, 'AsyncClient', FakeClient)
+    assert client.post('/v1/admin/models/pull', headers=auth_headers, json={'model': 'qwen2.5:3b'}).status_code == 200
+    assert client.delete('/v1/admin/models/qwen2.5:3b', headers=auth_headers).status_code == 200
+    assert calls[0][2] == {'model': 'qwen2.5:3b', 'stream': False}
+    assert calls[1][0] == 'DELETE' and calls[1][2] == {'model': 'qwen2.5:3b'}
+
+
+def test_zero_quota_stays_zero_across_window_reset(client, auth_headers):
+    from datetime import datetime, timedelta, timezone
+    from app.database import SessionLocal
+    from app.models import ApiKey
+
+    created = client.post('/v1/api-keys', headers=auth_headers,
+                          json={'name': 'zero-quota', 'daily_limit': 0, 'monthly_limit': 1}).json()
+    with SessionLocal() as db:
+        key = db.get(ApiKey, created['id'])
+        key.last_reset_daily = datetime.now(timezone.utc) - timedelta(days=2)
+        db.commit()
+    headers = {'Authorization': 'Bearer ' + created['raw_key']}
+    body = {'messages': [{'role': 'user', 'content': 'hi'}], 'stream': True}
+    assert client.post('/v1/chat/completions', headers=headers, json=body).status_code == 429
+
+
+def test_local_only_never_falls_back_to_external_even_for_streams(client, auth_headers, monkeypatch):
+    from app.services import router
+
+    monkeypatch.setattr(router.settings, 'router_default', 'local')
+    monkeypatch.setattr(router.settings, 'router_fallback', True)
+    monkeypatch.setattr(router.settings, 'enable_local', True)
+    monkeypatch.setattr(router.settings, 'enable_external', True)
+    calls = []
+
+    class LocalFails:
+        def __init__(self, **kwargs):
+            self.model = 'local'
+        async def chat(self, *args, **kwargs):
+            raise router.ProviderError('local unavailable')
+        async def chat_stream(self, *args, **kwargs):
+            raise router.ProviderError('local unavailable')
+            yield ''
+
+    class ExternalMustNotRun:
+        def __init__(self, provider):
+            calls.append(provider.name)
+
+    monkeypatch.setattr(router, 'OllamaAdapter', LocalFails)
+    monkeypatch.setattr(router, 'OpenAICompatibleAdapter', ExternalMustNotRun)
+    r = client.post('/v1/admin/providers', headers=auth_headers, json={
+        'name': 'privacy-provider', 'base_url': 'https://example.com/v1', 'models': ['remote'],
+    })
+    assert r.status_code == 201
+    body = {'messages': [{'role': 'user', 'content': 'private'}]}
+    assert client.post('/v1/chat/completions', headers=auth_headers, json=body).status_code == 502
+    streamed = client.post('/v1/chat/completions', headers=auth_headers, json={**body, 'stream': True})
+    assert streamed.status_code == 200 and 'provider_error' in streamed.text
+    assert calls == []
+
+
+def test_disabled_backends_are_not_in_route_order(monkeypatch):
+    from app.services import router
+    monkeypatch.setattr(router.settings, 'router_default', 'hybrid')
+    monkeypatch.setattr(router.settings, 'enable_local', True)
+    monkeypatch.setattr(router.settings, 'enable_external', False)
+    assert router._route_order([{'role': 'user', 'content': 'analyze this'}]) == ['local']
+    monkeypatch.setattr(router.settings, 'enable_local', False)
+    assert router._route_order([]) == []

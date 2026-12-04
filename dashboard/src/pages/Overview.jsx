@@ -98,7 +98,8 @@ export default function Overview() {
           <div className="btn-group" style={{ marginBottom: 14 }}>
             <Link className="btn" to="/skills">Create a skill</Link>
             <Link className="btn secondary" to="/providers">Add a provider</Link>
-            <Link className="btn secondary" to="/telegram">Connect Telegram</Link>
+            <a className="btn secondary" href="/v1/docs/openapi.json" download>Download OpenAPI JSON</a>
+            <a className="btn secondary" href="/v1/docs/api.md" download>Download API guide</a>
             <Link className="btn secondary" to="/api-keys">New API key</Link>
           </div>
           <p className="label">Call the API</p>
@@ -113,7 +114,7 @@ export default function Overview() {
       <div className="card">
         <div className="card-head"><h3>Recent requests</h3><Link to="/usage" className="tag">All usage →</Link></div>
         {recent.length === 0 ? (
-          <div className="empty">No requests yet. Try the curl above, or chat from Telegram once it is linked.</div>
+          <div className="empty">No requests yet. Try the curl above, or use the Playground.</div>
         ) : (
           <div className="table-wrap">
             <table>

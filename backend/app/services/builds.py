@@ -12,7 +12,7 @@ A user writes "buatkan website company profile 3 halaman". The builder:
    or pipe a remote script into a shell, **pause the build** until an admin
    approves them. Blocked commands (docker/mount/ssh/sudo/...) never run.
 3. **delivers** — the workspace is archived and stored as a ZIP the user can
-   download from the dashboard, the API, or receive directly in Telegram.
+   download from the dashboard or API.
 
 This module is the orchestrator; it never executes anything itself.
 """
@@ -339,7 +339,7 @@ async def build_plan(prompt: str, kind: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Creation (shared by the REST API and Telegram)
+# Creation (REST API)
 # ---------------------------------------------------------------------------
 def daily_count(db: Session, user_id: str) -> int:
     from sqlalchemy import func
@@ -355,7 +355,7 @@ def daily_count(db: Session, user_id: str) -> int:
 
 
 def can_create(db: Session, user: User) -> tuple[bool, str, int]:
-    """Same rules for every entry point (dashboard, API, Telegram).
+    """Same rules for every entry point (dashboard, API).
 
     Returns ``(allowed, reason, http_status)`` so callers don't have to guess
     the status code from the message text.
@@ -547,7 +547,7 @@ async def advance(build_id: str) -> None:
 
 
 def start(build_id: str) -> None:
-    """Schedule a build in the background (used by the API and Telegram)."""
+    """Schedule a build in the background (used by the API)."""
 
     async def runner() -> None:
         async with _BUILD_SEM:

@@ -72,7 +72,7 @@ unzip -l site.zip
 ```
 
 Python equivalent (no dependencies) is in `scripts/katsu_client.py`; the
-Telegram bot in `integrations/telegram/bot_ai.py` uses the same shapes.
+The reference client uses the same shapes.
 
 ---
 
@@ -220,11 +220,11 @@ Blocked commands return `400` with
   "capabilities": ["chat (OpenAI-compatible, streaming)", "vision (base64 image parts)",
                    "skills (named system prompts)", "memory (per-user facts)",
                    "knowledge base / RAG (pdf, docx, txt, md, html, zip)",
-                   "ai builder (prompt -> project -> ZIP, delivered by API or Telegram)",
+                   "ai builder (prompt -> project -> ZIP, delivered by API)",
                    "sandbox console (admin: run vetted commands, download workspace)"],
   "docs": {"openapi": "/openapi.json", "swagger": "/docs", "llms_txt": "/llms.txt"},
   "limits": {
-    "Chat": "`RATE_LIMIT_PER_MINUTE` (default 120/min per key), `OLLAMA_MAX_CONCURRENT` local slots.",
+    "Chat": "`RATE_LIMIT_PER_MINUTE` (default 120/min per client IP), `OLLAMA_MAX_CONCURRENT` local slots.",
     "Images": "base64 `data:` URLs only (remote URLs refused), 10 MB each, needs `qwen2.5vl:3b`.",
     "Uploads": "`MAX_UPLOAD_MB` (25) per file; archives expand to 50 files / 100 MB.",
     "Builds": "`BUILD_DAILY_LIMIT` (5 per user / 24 h), `BUILD_MAX_STEPS` (12), `BUILD_STEP_TIMEOUT` (300 s), `BUILD_MAX_ZIP_MB` (50).",
@@ -257,7 +257,7 @@ the usual CRUD shapes; the OpenAPI schema is authoritative for fields.
 | 409 | Build not ready, awaiting approval, sandbox busy | back off and retry; approval is human |
 | 413 | Upload/archive too large | shrink input |
 | 422 | Validation error | read `detail[].loc` and fix exactly those fields |
-| 429 | Rate limit or quota | exponential backoff; quotas are rolling 24 h |
+| 429 | Rate limit or quota | exponential backoff; API key quotas reset at UTC day/month boundaries; build quota is rolling 24 h |
 | 500 | Unhandled server error | retry once, then report with the request id |
 | 502 | No inference backend / sandbox unreachable | retry once; check `/health` |
 | 503 | Feature disabled (builder/sandbox) | ask the operator; no retry loop |
@@ -274,8 +274,8 @@ Validation errors:
 
 | Area | Limit |
 | --- | --- |
-| Requests | `RATE_LIMIT_PER_MINUTE` = 120/min per credential |
-| Local inference | `OLLAMA_MAX_CONCURRENT` = 2 concurrent requests |
+| Requests | `RATE_LIMIT_PER_MINUTE` = 120/min per client IP |
+| Local inference | `OLLAMA_MAX_CONCURRENT` = 1 concurrent requests |
 | Images | base64 only, `VISION_MAX_IMAGE_MB` = 10 MB, needs `qwen2.5vl:3b` |
 | Uploads | `MAX_UPLOAD_MB` = 25; archives expand to 50 files / 100 MB |
 | Builds | 5 per user / 24 h (`BUILD_DAILY_LIMIT`), 12 commands, 300 s/command, ZIP ≤ 50 MB |
@@ -316,29 +316,6 @@ if build["status"] == "ready":
 
 `scripts/katsu_client.py` is the same idea with typed helpers, `--check`-able
 from the CLI.
-
----
-
-## 7. Telegram bot recipe (the "AI cannot call the API" case)
-
-An LLM in a chat cannot execute HTTP with your secret. The deployable shape is:
-
-```
-Telegram ⇄ bot_ai.py (holds KATSU_API_KEY) ⇄ Katsu API ⇄ sandbox (builds)
-```
-
-* `integrations/telegram/bot_ai.py` — dependency-free long-polling bot:
-  `/start`, `/help`, `/chat`, `/build`, `/builds`, `/status`; downloads the ZIP
-  and sends it with `sendDocument`; explains `waiting_approval` instead of hanging.
-* `integrations/telegram/set_webhook.py` — server-side webhook mode (the bot runs
-  inside Katsu; the API key never leaves the VPS).
-* Setup: `export TELEGRAM_BOT_TOKEN=… KATSU_API_BASE=… KATSU_API_KEY=…` then
-  `python3 integrations/telegram/bot_ai.py --check` before starting it.
-
-If you want an agent platform (Claude/ChatGPT/Gemini) to call Katsu directly, it
-needs a connector it is allowed to use (custom GPT action, MCP server, function
-calling). Until such a connector exists, the correct pattern is: the agent writes
-code, you run it where the key lives.
 
 ---
 

@@ -1,7 +1,7 @@
 """Reusable skills (named system prompts) for chat requests.
 
 A skill lets an operator define a behaviour preset once and use it from the API,
-the dashboard playground or Telegram/WhatsApp:
+the dashboard playground or API:
 
     {"model": "auto", "skill": "customer-support", "messages": [...]}
 
@@ -145,17 +145,3 @@ def delete_skill(skill_id: str, request: Request, db: Session = Depends(get_db),
     db.commit()
     audit(db, user.id, "skill.delete", name, request.client.host if request.client else "")
     return None
-
-
-def default_skill_prompt(db: Session, user: User) -> str:
-    """System prompt of the enabled skill named ``default`` (empty when absent).
-
-    Telegram/WhatsApp have no per-message parameters, so they share one skill.
-    """
-    row = (
-        db.query(Skill)
-        .filter(Skill.name == "default", Skill.is_enabled.is_(True))
-        .filter(or_(Skill.user_id == user.id, Skill.user_id.is_(None)))
-        .first()
-    )
-    return (row.system_prompt or "") if row else ""

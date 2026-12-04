@@ -48,7 +48,6 @@ During the wizard:
 
 * use the same API/dashboard domains
 * it is fine to skip model download (you will pull it explicitly later)
-* skip integrations if you plan to restore them from the config archive
 
 ## 3. Stop the app before restoring
 

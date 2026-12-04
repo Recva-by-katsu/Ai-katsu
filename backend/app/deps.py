@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy import case, or_
 from sqlalchemy.orm import Session
 
 from .database import get_db
@@ -71,22 +72,31 @@ def require_super_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
-def check_quota(api_key: ApiKey, db: Session) -> None:
+def reserve_quota(api_key: ApiKey, db: Session) -> None:
+    """Atomically reserve a request, including streams, before inference starts.
+
+    Failed/disconnected requests still consume quota: they can use resources.
+    Windows reset at UTC midnight / the start of the month.
+    """
     now = datetime.now(timezone.utc)
-    # Reset windows (normalize naive SQLite datetimes)
-    def _aware(dt):
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-    if _aware(api_key.last_reset_daily).date() != now.date():
-        api_key.daily_used = 0
-        api_key.last_reset_daily = now
-    if _aware(api_key.last_reset_monthly).month != now.month or _aware(api_key.last_reset_monthly).year != now.year:
-        api_key.monthly_used = 0
-        api_key.last_reset_monthly = now
-    if api_key.daily_used >= api_key.daily_limit:
-        raise HTTPException(status_code=429, detail="Daily quota exceeded")
-    if api_key.monthly_used >= api_key.monthly_limit:
-        raise HTTPException(status_code=429, detail="Monthly quota exceeded")
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    month = day.replace(day=1)
+    daily_reset = ApiKey.last_reset_daily < day
+    monthly_reset = ApiKey.last_reset_monthly < month
+    updated = (db.query(ApiKey)
+        .filter(ApiKey.id == api_key.id, ApiKey.is_active.is_(True),
+                ApiKey.daily_limit > 0, ApiKey.monthly_limit > 0,
+                or_(daily_reset, ApiKey.daily_used < ApiKey.daily_limit),
+                or_(monthly_reset, ApiKey.monthly_used < ApiKey.monthly_limit))
+        .update({
+            ApiKey.daily_used: case((daily_reset, 1), else_=ApiKey.daily_used + 1),
+            ApiKey.monthly_used: case((monthly_reset, 1), else_=ApiKey.monthly_used + 1),
+            ApiKey.last_reset_daily: case((daily_reset, now), else_=ApiKey.last_reset_daily),
+            ApiKey.last_reset_monthly: case((monthly_reset, now), else_=ApiKey.last_reset_monthly),
+        }, synchronize_session=False))
     db.commit()
+    if not updated:
+        raise HTTPException(status_code=429, detail="API key quota exceeded")
 
 
 def audit(db: Session, user_id: str | None, action: str, detail: str = "", ip: str = "") -> None:
