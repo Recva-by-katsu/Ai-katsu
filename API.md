@@ -650,3 +650,20 @@ with httpx.stream(
         if line.startswith("data: "):
             print(line[6:])
 ```
+
+
+## Video Studio — integration foundation
+
+Authenticated endpoints under `/v1/video` provide template CRUD, bounded media
+upload, reviewed plan compilation to native Abekyo JSON, remote validation,
+request-scoped NDJSON rendering, status and authenticated result download.
+Start with `GET /v1/video/capabilities`. See
+[the video API/contract guide](docs/VIDEO_INTEGRATION.md) for the endpoint table,
+request examples, configuration and upstream compatibility restrictions.
+
+This is **not** an automatic reference/source analyzer or trend engine. Metadata
+and clip selections are currently caller-declared. `POST
+/v1/video/projects/{id}/render?approved=true` requires explicit review. **Never
+automatically retry a render POST after disconnect/timeout**: Abekyo has no
+idempotency key or queryable render ID, so the remote outcome may be unknown.
+Native JSON export does not imply verified reopening through the external UI.

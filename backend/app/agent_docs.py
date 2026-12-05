@@ -165,6 +165,11 @@ Rules for an AI agent:
   milliseconds, and prefer streaming for long answers.
 - Builds are serialised (one at a time) and survive as `failed` after a restart —
   ask the user to re-run instead of waiting forever.
+- Video integration: start with `GET /v1/video/capabilities`. This release has
+  manual templates and plans, NOT automatic video understanding or trend discovery.
+  Rendering is a request-scoped NDJSON stream. Never automatically retry a render
+  POST after timeout/disconnect: upstream has no idempotency or status lookup.
+  Read docs/VIDEO_INTEGRATION.md before enabling the editor.
 - Everything is tenant-scoped: a key sees its own user's memory, skills and builds.
 """
 
@@ -198,6 +203,7 @@ def build_meta(app: FastAPI, version: str) -> dict:
             "memory (per-user facts)",
             "knowledge base / RAG (pdf, docx, txt, md, html, zip)",
             "ai builder (prompt -> project -> ZIP, delivered by API)",
+            "video integration foundation (manual templates/plans, native Abekyo JSON, request-scoped render stream; editor disabled by default)",
             "sandbox console (admin: run vetted commands, download workspace)",
         ],
         "docs": {

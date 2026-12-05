@@ -27,9 +27,11 @@ from .routers import (
     memory,
     sandbox,
     skills,
+    video,
 )
 from .security import hash_password
 from .services import builds as builds_service
+from .services.editor import EditorError
 from .version import __version__
 
 settings = get_settings()
@@ -213,6 +215,11 @@ async def unhandled(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
+@app.exception_handler(EditorError)
+async def editor_error(request: Request, exc: EditorError):
+    return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+
+
 # Public health (no /v1 prefix for infra probes)
 app.include_router(health.router)
 
@@ -237,6 +244,7 @@ app.include_router(skills.router, prefix=prefix)
 app.include_router(admin.router, prefix=prefix)
 app.include_router(sandbox.router, prefix=prefix)
 app.include_router(builds.router, prefix=prefix)
+app.include_router(video.router, prefix=prefix)
 
 
 LANDING_PAGE = """<!doctype html>

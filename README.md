@@ -17,6 +17,23 @@ HTTPS with Caddy and prints your API URL, dashboard URL and initial API key.
 
 ---
 
+## Video Studio integration foundation
+
+An opt-in **Video Studio** page now extends the existing dashboard: persistent
+video templates, reviewed editing plans, native Abekyo project JSON, media
+forwarding and request-scoped server-render progress/download. Abekyo remains an
+external service; no changes are made to its repository.
+
+**This is the first implementation increment, not a completed autonomous video
+system.** Video metadata/clip choices are currently caller-declared. Automatic
+video understanding, trend discovery, subject-aware reframing, durable rendering,
+project reopening in the upstream UI and multi-VPS/UpCloud orchestration remain
+unimplemented or externally blocked. Editor integration is disabled by default.
+
+- [Repository and external-editor audit](docs/VIDEO_AUDIT.md)
+- [Implemented API, contracts, limitations and deployment](docs/VIDEO_INTEGRATION.md)
+- [Actual test results and unverified capabilities](docs/VIDEO_TEST_RESULTS.md)
+
 ## Table of contents
 
 - [What you get](#what-you-get)

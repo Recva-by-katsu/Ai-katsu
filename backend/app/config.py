@@ -52,6 +52,13 @@ class Settings(BaseSettings):
         ]
     )
 
+    # Abekyo is an external service; no editor code is installed here.
+    abekyo_enabled: bool = False
+    abekyo_base_url: str = "http://abekyo:3000"
+    abekyo_api_key: str = ""
+    abekyo_timeout: float = Field(default=60, gt=0, le=600)
+    abekyo_render_timeout: float = Field(default=1800, gt=0, le=7200)
+
     # AI builder: a user asks for a project, the agent plans + runs it in the
     # sandbox and returns a ZIP.
     build_enabled: bool = True

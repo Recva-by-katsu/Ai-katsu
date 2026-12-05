@@ -326,3 +326,42 @@ class Build(Base):
     created_at = Column(DateTime(timezone=True), default=_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
     finished_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class VideoTemplate(Base):
+    __tablename__ = "video_templates"
+    id = Column(String(36), primary_key=True, default=_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    config = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)
+
+
+class VideoAsset(Base):
+    __tablename__ = "video_assets"
+    id = Column(String(36), primary_key=True, default=_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    editor_origin = Column(String(1024), nullable=False)
+    path = Column(String(512), nullable=False)
+    kind = Column(String(10), nullable=False)
+    size = Column(Integer, nullable=False)
+    media_metadata = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_now, nullable=False)
+
+
+class VideoProject(Base):
+    __tablename__ = "video_projects"
+    id = Column(String(36), primary_key=True, default=_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    editor_origin = Column(String(1024), nullable=False)
+    plan = Column(JSON, nullable=False)
+    template_snapshot = Column(JSON, nullable=False)
+    native_project = Column(JSON, nullable=False)
+    warnings = Column(JSON, nullable=False, default=list)
+    status = Column(String(20), nullable=False, default="DRAFT", index=True)
+    progress = Column(Float, nullable=False, default=0)
+    result_path = Column(String(512), nullable=False, default="")
+    error = Column(String(500), nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), default=_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, nullable=False)

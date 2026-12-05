@@ -239,8 +239,9 @@ def export_data(db: Session = Depends(get_db), admin: User = Depends(require_adm
         "app": settings.app_name,
         "tables": {},
     }
-    from ..models import ApiKey
+    from ..models import ApiKey, VideoAsset, VideoProject, VideoTemplate
     models.insert(1, ApiKey)
+    models.extend([VideoTemplate, VideoAsset, VideoProject])
     for model in models:
         rows = db.query(model).all()
         payload["tables"][model.__tablename__] = [
