@@ -52,3 +52,39 @@ export async function downloadFile(path, filename) {
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+// Consume authenticated progress without buffering the entire render response.
+export async function apiStream(path, onEvent, signal) {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST', signal,
+    headers: { Authorization: `Bearer ${token()}` },
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.detail || `Render request failed (${res.status})`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  let terminal = false;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      const lines = pending.split('\n');
+      pending = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        onEvent(event);
+        if (event.type === 'done' || event.type === 'error') terminal = true;
+      }
+      if (pending.length > 16384) throw new Error('Progress event too large');
+      if (done) break;
+    }
+    if (!terminal) throw new Error('Render stream ended without a result. Refresh status; do not auto-retry.');
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}

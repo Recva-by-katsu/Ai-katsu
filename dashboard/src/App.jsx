@@ -16,6 +16,7 @@ import Builder from './pages/Builder.jsx'
 import Builds from './pages/Builds.jsx'
 import SecurityLogs from './pages/SecurityLogs.jsx'
 import Backup from './pages/Backup.jsx'
+import VideoStudio from './pages/VideoStudio.jsx'
 
 // Grouped navigation: the admin panel is wide, so the sidebar is organised by
 // job-to-be-done instead of one long list of pages.
@@ -30,6 +31,7 @@ const NAV = [
       ['/models', 'Local models'],
       ['/providers', 'Providers'],
       ['/builds', 'AI builder'],
+      ['/video', 'Video Studio'],
       ['/playground', 'Playground'],
       ['/builder', 'Builder & sandbox'],
       ['/skills', 'Skills'],
@@ -223,6 +225,7 @@ export default function App() {
             <Route path="/playground" element={<Playground />} />
             <Route path="/builder" element={<Builder />} />
             <Route path="/builds" element={<Builds />} />
+            <Route path="/video" element={<VideoStudio />} />
             <Route path="/skills" element={<Skills />} />
             <Route path="/usage" element={<Usage />} />
             <Route path="/knowledge" element={<Knowledge />} />
